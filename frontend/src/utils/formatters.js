@@ -12,6 +12,16 @@ export function formatMinutes(minutes) {
 }
 
 /**
+ * Format a decimal hour value into hours and minutes (e.g. 4.5 -> "4.5 hrs").
+ * @param {number} hours
+ * @returns {string}
+ */
+export function formatHours(hours) {
+  if (!Number.isFinite(hours) || hours < 0) return '0.0 hrs';
+  return `${hours.toFixed(1)} hrs`;
+}
+
+/**
  * Map a cognitive load score (0-100) to a Tremor badge color and label.
  * @param {number} score
  * @returns {{ label: string, color: 'emerald' | 'amber' | 'rose' }}

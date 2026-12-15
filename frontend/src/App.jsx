@@ -17,6 +17,7 @@ export default function App() {
       range={range}
       onRangeChange={setRange}
       connectedToBackend={Boolean(data?.connectedToBackend)}
+      isSampleData={data?.isSampleData ?? true}
     >
       {activeTab === 'overview' ? (
         <DashboardPage data={data} loading={loading} />

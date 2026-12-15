@@ -1,23 +1,47 @@
 import { BadgeDelta, Card, Flex, Metric, Text } from '@tremor/react';
 
 /**
- * Reusable KPI card powered by Tremor.
+ * Reusable KPI card powered by Tremor with optional Lucide icon and comparison badge.
  */
 export default function MetricCard({
   title,
   value,
   delta,
-  deltaType = 'moderateIncrease',
   subtitle,
+  icon: Icon,
+  accentClass = 'bg-indigo-500/15 text-indigo-400 ring-indigo-500/25',
 }) {
   return (
-    <Card className="bg-slate-900/90 ring-slate-800 border border-slate-800/80 shadow-sm">
-      <Flex alignItems="start" justifyContent="between">
-        <Text className="text-slate-400 font-medium">{title}</Text>
-        {delta && <BadgeDelta deltaType={deltaType} size="xs">{delta}</BadgeDelta>}
-      </Flex>
-      <Metric className="mt-2 text-slate-50">{value}</Metric>
-      {subtitle && <Text className="mt-2 text-xs text-slate-500">{subtitle}</Text>}
+    <Card className="flex h-full flex-col justify-between border border-slate-800/90 bg-slate-900/90 p-5 ring-slate-800 transition hover:border-slate-700/90">
+      <div>
+        <Flex alignItems="center" justifyContent="between" className="gap-2">
+          <div className="flex items-center gap-2.5">
+            {Icon && (
+              <span
+                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1 ${accentClass}`}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+              </span>
+            )}
+            <Text className="text-sm font-medium text-slate-300">{title}</Text>
+          </div>
+          {delta?.text && (
+            <BadgeDelta deltaType={delta.deltaType} size="xs">
+              {delta.text}
+            </BadgeDelta>
+          )}
+        </Flex>
+
+        <Metric className="mt-4 text-2xl font-bold tracking-tight text-slate-50 sm:text-3xl">
+          {value}
+        </Metric>
+      </div>
+
+      {subtitle && (
+        <Text className="mt-3 text-xs leading-relaxed text-slate-400">
+          {subtitle}
+        </Text>
+      )}
     </Card>
   );
 }

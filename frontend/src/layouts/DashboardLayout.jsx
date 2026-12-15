@@ -11,6 +11,7 @@ export default function DashboardLayout({
   range,
   onRangeChange,
   connectedToBackend,
+  isSampleData = true,
   children,
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -32,6 +33,7 @@ export default function DashboardLayout({
           onRangeChange={onRangeChange}
           onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
           connectedToBackend={connectedToBackend}
+          isSampleData={isSampleData}
         />
 
         <main className="flex-1 p-4 sm:p-6">

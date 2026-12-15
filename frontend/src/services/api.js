@@ -1,118 +1,303 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+import {
+  computeComparisonDelta,
+  filterRecordsByDateRange,
+  formatReadableDate,
+  getDateRangeMeta,
+  getPreviousWindowRecords,
+} from '../utils/dateFilters';
 
-const MOCK_FLOW_TRENDS = {
-  '7d': [
-    { date: 'Mon', 'Deep Flow (hrs)': 4.2, 'Cognitive Load': 42 },
-    { date: 'Tue', 'Deep Flow (hrs)': 3.8, 'Cognitive Load': 58 },
-    { date: 'Wed', 'Deep Flow (hrs)': 5.1, 'Cognitive Load': 39 },
-    { date: 'Thu', 'Deep Flow (hrs)': 3.1, 'Cognitive Load': 71 },
-    { date: 'Fri', 'Deep Flow (hrs)': 4.6, 'Cognitive Load': 47 },
-    { date: 'Sat', 'Deep Flow (hrs)': 2.4, 'Cognitive Load': 28 },
-    { date: 'Sun', 'Deep Flow (hrs)': 1.9, 'Cognitive Load': 22 },
-  ],
-  '14d': [
-    { date: 'W1 Mon', 'Deep Flow (hrs)': 3.9, 'Cognitive Load': 49 },
-    { date: 'W1 Wed', 'Deep Flow (hrs)': 4.4, 'Cognitive Load': 44 },
-    { date: 'W1 Fri', 'Deep Flow (hrs)': 4.0, 'Cognitive Load': 52 },
-    { date: 'W2 Mon', 'Deep Flow (hrs)': 4.2, 'Cognitive Load': 42 },
-    { date: 'W2 Wed', 'Deep Flow (hrs)': 5.1, 'Cognitive Load': 39 },
-    { date: 'W2 Fri', 'Deep Flow (hrs)': 4.6, 'Cognitive Load': 47 },
-  ],
-  '30d': [
-    { date: 'Week 1', 'Deep Flow (hrs)': 19.5, 'Cognitive Load': 54 },
-    { date: 'Week 2', 'Deep Flow (hrs)': 21.8, 'Cognitive Load': 48 },
-    { date: 'Week 3', 'Deep Flow (hrs)': 20.1, 'Cognitive Load': 51 },
-    { date: 'Week 4', 'Deep Flow (hrs)': 25.1, 'Cognitive Load': 43 },
-  ],
-};
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
+const HEALTH_URL = API_BASE_URL.replace(/\/api\/v1\/?$/, '') + '/health';
+const REFERENCE_DATE = '2026-12-15';
 
-const MOCK_INTERRUPTIONS = [
-  { source: 'Slack', Count: 18, 'Recovery (min)': 14 },
-  { source: 'GitHub PRs', Count: 9, 'Recovery (min)': 19 },
-  { source: 'Jira Updates', Count: 7, 'Recovery (min)': 11 },
-  { source: 'Meetings', Count: 5, 'Recovery (min)': 24 },
-];
+/**
+ * Generate a deterministic 90-day sample dataset for frontend preview when
+ * analytics endpoints are not yet available on the backend.
+ */
+function buildSampleDailyDataset(days = 90) {
+  const end = new Date(`${REFERENCE_DATE}T00:00:00Z`);
+  const records = [];
 
-const MOCK_SESSIONS = [
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const current = new Date(end.getTime() - offset * 86400000);
+    const isoDate = current.toISOString().slice(0, 10);
+    const dayOfWeek = current.getUTCDay(); // 0 = Sun, 6 = Sat
+    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+    const wave = Math.sin((days - offset) * 0.45);
+    const secondary = Math.cos((days - offset) * 0.25);
+
+    const focusHours = Number(
+      (isWeekend ? 1.8 + 0.5 * wave : 4.2 + 0.9 * wave + 0.3 * secondary).toFixed(1),
+    );
+    const avgFlowDurationMin = Math.round(
+      isWeekend ? 48 + 8 * wave : 74 + 14 * wave + 5 * secondary,
+    );
+    const cognitiveLoad = Math.round(
+      isWeekend ? 26 + 6 * secondary : 48 - 10 * wave + 7 * secondary,
+    );
+
+    const slackCount = isWeekend ? 1 : Math.max(2, Math.round(6 + 2.5 * secondary));
+    const githubCount = isWeekend ? 1 : Math.max(1, Math.round(4 + 1.8 * wave));
+    const jiraCount = isWeekend ? 0 : Math.max(1, Math.round(3 + 1.4 * secondary));
+    const vscodeCount = isWeekend ? 1 : Math.max(1, Math.round(2 + 1.1 * wave));
+
+    const totalInterruptions =
+      slackCount + githubCount + jiraCount + vscodeCount;
+    const contextSwitches = Math.max(
+      2,
+      Math.round(totalInterruptions * 1.35 + (isWeekend ? 0 : 2)),
+    );
+
+    records.push({
+      date: isoDate,
+      focusHours,
+      avgFlowDurationMin,
+      cognitiveLoad: Math.max(18, Math.min(85, cognitiveLoad)),
+      contextSwitches,
+      interruptionsBySource: {
+        GitHub: githubCount,
+        Slack: slackCount,
+        Jira: jiraCount,
+        'VS Code': vscodeCount,
+      },
+    });
+  }
+
+  return records;
+}
+
+const SAMPLE_DAILY_DATASET = buildSampleDailyDataset(90);
+
+const SAMPLE_SESSIONS = [
   {
-    id: 'FS-104',
+    id: 'FS-208',
+    date: '2026-12-15',
     workspace: 'cognistream-frontend',
-    source: 'VS Code',
-    durationMinutes: 115,
+    source: 'VS Code · GitHub',
+    durationMinutes: 118,
     switches: 2,
-    cognitiveLoad: 38,
+    cognitiveLoad: 36,
   },
   {
-    id: 'FS-103',
+    id: 'FS-207',
+    date: '2026-12-14',
     workspace: 'api-ingestion-pipeline',
-    source: 'VS Code + GitHub',
-    durationMinutes: 82,
-    switches: 5,
-    cognitiveLoad: 64,
+    source: 'VS Code · GitHub',
+    durationMinutes: 94,
+    switches: 4,
+    cognitiveLoad: 52,
   },
   {
-    id: 'FS-102',
-    workspace: 'clickhouse-schema',
-    source: 'VS Code + Jira',
+    id: 'FS-206',
+    date: '2026-12-12',
+    workspace: 'activity-validation-rules',
+    source: 'VS Code · Jira',
+    durationMinutes: 76,
+    switches: 6,
+    cognitiveLoad: 68,
+  },
+  {
+    id: 'FS-205',
+    date: '2026-12-10',
+    workspace: 'dashboard-charts',
+    source: 'VS Code · Slack',
+    durationMinutes: 105,
+    switches: 3,
+    cognitiveLoad: 41,
+  },
+  {
+    id: 'FS-198',
+    date: '2026-11-29',
+    workspace: 'airflow-dag-prototype',
+    source: 'VS Code · GitHub',
+    durationMinutes: 88,
+    switches: 5,
+    cognitiveLoad: 59,
+  },
+  {
+    id: 'FS-184',
+    date: '2026-11-20',
+    workspace: 'clickhouse-schema-draft',
+    source: 'VS Code · Jira',
     durationMinutes: 64,
     switches: 7,
     cognitiveLoad: 74,
   },
   {
-    id: 'FS-101',
-    workspace: 'dashboard-components',
-    source: 'VS Code',
-    durationMinutes: 130,
-    switches: 1,
+    id: 'FS-142',
+    date: '2026-10-18',
+    workspace: 'telemetry-event-model',
+    source: 'VS Code · GitHub',
+    durationMinutes: 125,
+    switches: 2,
     cognitiveLoad: 34,
+  },
+  {
+    id: 'FS-119',
+    date: '2026-09-28',
+    workspace: 'cognistream-bootstrap',
+    source: 'VS Code',
+    durationMinutes: 110,
+    switches: 3,
+    cognitiveLoad: 39,
   },
 ];
 
+const SOURCE_RECOVERY_MINUTES = {
+  GitHub: 16,
+  Slack: 14,
+  Jira: 12,
+  'VS Code': 9,
+};
+
+function aggregateMetrics(records) {
+  const daysCount = records.length || 1;
+  const totalFocusHours = records.reduce((sum, item) => sum + item.focusHours, 0);
+  const totalFocusMinutes = Math.round(totalFocusHours * 60);
+  const avgFlowDurationMinutes = Math.round(
+    records.reduce((sum, item) => sum + item.avgFlowDurationMin, 0) / daysCount,
+  );
+  const totalContextSwitches = records.reduce(
+    (sum, item) => sum + item.contextSwitches,
+    0,
+  );
+  const totalInterruptions = records.reduce(
+    (sum, item) =>
+      sum +
+      Object.values(item.interruptionsBySource).reduce(
+        (acc, count) => acc + count,
+        0,
+      ),
+    0,
+  );
+  const interruptionRate = Number((totalInterruptions / daysCount).toFixed(1));
+  const avgCognitiveLoad = Math.round(
+    records.reduce((sum, item) => sum + item.cognitiveLoad, 0) / daysCount,
+  );
+
+  return {
+    totalFocusMinutes,
+    avgFlowDurationMinutes,
+    totalContextSwitches,
+    interruptionRate,
+    avgCognitiveLoad,
+  };
+}
+
+function buildInterruptionSeries(records) {
+  const sources = ['GitHub', 'Slack', 'Jira', 'VS Code'];
+  const totals = { GitHub: 0, Slack: 0, Jira: 0, 'VS Code': 0 };
+
+  records.forEach((record) => {
+    sources.forEach((source) => {
+      totals[source] += record.interruptionsBySource[source] || 0;
+    });
+  });
+
+  return sources.map((source) => ({
+    source,
+    Interruptions: totals[source],
+    'Avg Recovery (min)': SOURCE_RECOVERY_MINUTES[source],
+  }));
+}
+
+async function checkBackendAvailability() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1200);
+  try {
+    const response = await fetch(HEALTH_URL, { signal: controller.signal });
+    return response.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Fetch dashboard analytics for a given range.
- * Uses local mock data for Day 1 until FastAPI endpoints are connected.
- * @param {'7d' | '14d' | '30d'} range
+ * Fetch dashboard analytics for a given range ('7d' | '30d' | '90d').
+ * Analytics endpoints are not yet exposed by FastAPI, so consistent sample
+ * data is used and explicitly flagged as sample data.
+ * @param {'7d' | '30d' | '90d'} range
  */
 export async function fetchDashboardAnalytics(range = '7d') {
-  const kpisByRange = {
-    '7d': {
-      deepFlowMinutes: 251,
-      deepFlowDelta: '+12.4%',
-      cognitiveLoadScore: 44,
-      cognitiveLoadDelta: '-6.2%',
-      interruptionsPerDay: 5.6,
-      interruptionsDelta: '-8.1%',
-      contextSwitchCostMin: 16,
-      contextSwitchDelta: '-4.0%',
-    },
-    '14d': {
-      deepFlowMinutes: 238,
-      deepFlowDelta: '+8.1%',
-      cognitiveLoadScore: 47,
-      cognitiveLoadDelta: '-3.5%',
-      interruptionsPerDay: 6.1,
-      interruptionsDelta: '-5.0%',
-      contextSwitchCostMin: 18,
-      contextSwitchDelta: '-2.2%',
-    },
-    '30d': {
-      deepFlowMinutes: 229,
-      deepFlowDelta: '+15.0%',
-      cognitiveLoadScore: 49,
-      cognitiveLoadDelta: '-7.8%',
-      interruptionsPerDay: 6.4,
-      interruptionsDelta: '-9.3%',
-      contextSwitchCostMin: 19,
-      contextSwitchDelta: '-6.5%',
-    },
+  const rangeMeta = getDateRangeMeta(range);
+  const backendReachable = await checkBackendAvailability();
+
+  const currentRecords = filterRecordsByDateRange(
+    SAMPLE_DAILY_DATASET,
+    rangeMeta.id,
+    REFERENCE_DATE,
+  );
+  const previousRecords = getPreviousWindowRecords(
+    SAMPLE_DAILY_DATASET,
+    rangeMeta.id,
+    REFERENCE_DATE,
+  );
+
+  const currentAgg = aggregateMetrics(currentRecords);
+  const hasComparison = previousRecords.length > 0;
+  const previousAgg = hasComparison ? aggregateMetrics(previousRecords) : null;
+
+  const kpis = {
+    totalFocusMinutes: currentAgg.totalFocusMinutes,
+    totalFocusDelta: previousAgg
+      ? computeComparisonDelta(
+          currentAgg.totalFocusMinutes,
+          previousAgg.totalFocusMinutes,
+          false,
+        )
+      : null,
+    avgFlowDurationMinutes: currentAgg.avgFlowDurationMinutes,
+    avgFlowDelta: previousAgg
+      ? computeComparisonDelta(
+          currentAgg.avgFlowDurationMinutes,
+          previousAgg.avgFlowDurationMinutes,
+          false,
+        )
+      : null,
+    contextSwitches: currentAgg.totalContextSwitches,
+    contextSwitchesDelta: previousAgg
+      ? computeComparisonDelta(
+          currentAgg.totalContextSwitches,
+          previousAgg.totalContextSwitches,
+          true,
+        )
+      : null,
+    interruptionRate: currentAgg.interruptionRate,
+    interruptionRateDelta: previousAgg
+      ? computeComparisonDelta(
+          currentAgg.interruptionRate,
+          previousAgg.interruptionRate,
+          true,
+        )
+      : null,
+    cognitiveLoadScore: currentAgg.avgCognitiveLoad,
   };
+
+  const flowTrends = currentRecords.map((record) => ({
+    isoDate: record.date,
+    date: formatReadableDate(record.date),
+    'Focus Duration (hrs)': record.focusHours,
+    'Cognitive Load': record.cognitiveLoad,
+  }));
+
+  const interruptions = buildInterruptionSeries(currentRecords);
+  const recentSessions = filterRecordsByDateRange(
+    SAMPLE_SESSIONS,
+    rangeMeta.id,
+    REFERENCE_DATE,
+  );
 
   return {
     apiEndpoint: API_BASE_URL,
-    connectedToBackend: false,
-    kpis: kpisByRange[range] || kpisByRange['7d'],
-    flowTrends: MOCK_FLOW_TRENDS[range] || MOCK_FLOW_TRENDS['7d'],
-    interruptions: MOCK_INTERRUPTIONS,
-    recentSessions: MOCK_SESSIONS,
+    connectedToBackend: backendReachable,
+    isSampleData: true,
+    rangeMeta,
+    kpis,
+    flowTrends,
+    interruptions,
+    recentSessions,
   };
 }
