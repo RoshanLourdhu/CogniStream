@@ -62,6 +62,51 @@ def test_ingest_supports_all_configured_sources(source: str) -> None:
     assert response.json()["event"]["source"] == source
 
 
+def test_ingest_rejects_duplicate_event_id_and_does_not_store_twice() -> None:
+    """POST /api/v1/activities should return 409 Conflict for duplicate event_id."""
+    payload = _valid_event_payload(event_id="evt-dup-001")
+
+    first_response = client.post("/api/v1/activities", json=payload)
+    assert first_response.status_code == 201
+
+    duplicate_response = client.post("/api/v1/activities", json=payload)
+    assert duplicate_response.status_code == 409
+    error_body = duplicate_response.json()
+    assert error_body["error"]["code"] == "DUPLICATE_EVENT"
+    assert "evt-dup-001" in error_body["error"]["message"]
+    assert error_body["error"]["details"]["event_id"] == "evt-dup-001"
+
+    list_response = client.get("/api/v1/activities")
+    assert list_response.status_code == 200
+    assert list_response.json()["count"] == 1
+
+
+@pytest.mark.parametrize("empty_event_id", ["", "   "])
+def test_ingest_rejects_empty_event_id(empty_event_id: str) -> None:
+    """POST /api/v1/activities should reject empty or whitespace-only event_id."""
+    payload = _valid_event_payload(event_id=empty_event_id)
+
+    response = client.post("/api/v1/activities", json=payload)
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    assert any("event_id" in item["field"] for item in body["error"]["details"])
+
+
+@pytest.mark.parametrize("empty_developer_id", ["", "   "])
+def test_ingest_rejects_empty_developer_id(empty_developer_id: str) -> None:
+    """POST /api/v1/activities should reject empty or whitespace-only developer_id."""
+    payload = _valid_event_payload(developer_id=empty_developer_id)
+
+    response = client.post("/api/v1/activities", json=payload)
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    assert any("developer_id" in item["field"] for item in body["error"]["details"])
+
+
 def test_ingest_rejects_invalid_source() -> None:
     """POST /api/v1/activities should reject unsupported activity sources."""
     payload = _valid_event_payload(source="bitbucket")
@@ -69,7 +114,9 @@ def test_ingest_rejects_invalid_source() -> None:
     response = client.post("/api/v1/activities", json=payload)
 
     assert response.status_code == 422
-    detail = response.json()["detail"]
+    body = response.json()
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    detail = body["detail"]
     assert any("source" in err["loc"] for err in detail)
 
 
@@ -82,11 +129,16 @@ def test_ingest_rejects_missing_required_fields() -> None:
     response = client.post("/api/v1/activities", json=payload)
 
     assert response.status_code == 422
-    missing_fields = {err["loc"][-1] for err in response.json()["detail"]}
+    body = response.json()
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    missing_fields = {err["loc"][-1] for err in body["detail"]}
     assert {"developer_id", "event_type"}.issubset(missing_fields)
 
 
-@pytest.mark.parametrize("bad_timestamp", ["not-a-timestamp", "", 1734171330])
+@pytest.mark.parametrize(
+    "bad_timestamp",
+    ["not-a-timestamp", "", "   ", 1734171330, None],
+)
 def test_ingest_rejects_invalid_timestamp(bad_timestamp: object) -> None:
     """POST /api/v1/activities should reject invalid timestamp formats."""
     payload = _valid_event_payload(timestamp=bad_timestamp)
@@ -94,12 +146,34 @@ def test_ingest_rejects_invalid_timestamp(bad_timestamp: object) -> None:
     response = client.post("/api/v1/activities", json=payload)
 
     assert response.status_code == 422
-    detail = response.json()["detail"]
-    assert any("timestamp" in err["loc"] for err in detail)
+    body = response.json()
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    assert any("timestamp" in err["loc"] for err in body["detail"])
+
+
+@pytest.mark.parametrize(
+    "bad_details",
+    [
+        "not-a-json-object",
+        ["list", "is", "invalid"],
+        None,
+        {"": "blank-key"},
+    ],
+)
+def test_ingest_rejects_invalid_activity_details(bad_details: object) -> None:
+    """POST /api/v1/activities should reject non-object or malformed activity_details."""
+    payload = _valid_event_payload(activity_details=bad_details)
+
+    response = client.post("/api/v1/activities", json=payload)
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    assert any("activity_details" in item["field"] for item in body["error"]["details"])
 
 
 def test_list_activities_returns_submitted_session_events() -> None:
-    """GET /api/v1/activities should return events submitted in the current session."""
+    """GET /api/v1/activities should return multiple events submitted in the session."""
     empty_response = client.get("/api/v1/activities")
     assert empty_response.status_code == 200
     assert empty_response.json()["count"] == 0
@@ -107,12 +181,37 @@ def test_list_activities_returns_submitted_session_events() -> None:
 
     first_event = _valid_event_payload(event_id="evt-101", source="vscode")
     second_event = _valid_event_payload(event_id="evt-102", source="slack")
+    third_event = _valid_event_payload(event_id="evt-103", source="jira")
     assert client.post("/api/v1/activities", json=first_event).status_code == 201
     assert client.post("/api/v1/activities", json=second_event).status_code == 201
+    assert client.post("/api/v1/activities", json=third_event).status_code == 201
 
     list_response = client.get("/api/v1/activities")
     assert list_response.status_code == 200
     body = list_response.json()
-    assert body["count"] == 2
+    assert body["count"] == 3
     assert body["storage_mode"] == "in-memory (session-only)"
-    assert [item["event_id"] for item in body["activities"]] == ["evt-101", "evt-102"]
+    assert [item["event_id"] for item in body["activities"]] == [
+        "evt-101",
+        "evt-102",
+        "evt-103",
+    ]
+
+
+def test_unexpected_service_error_returns_safe_500_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unhandled service errors should return a structured 500 without internal details."""
+
+    def _boom(_event: object) -> None:
+        raise RuntimeError("sensitive internal database detail")
+
+    monkeypatch.setattr(activity_service, "ingest_activity", _boom)
+    safe_client = TestClient(app, raise_server_exceptions=False)
+
+    response = safe_client.post("/api/v1/activities", json=_valid_event_payload())
+
+    assert response.status_code == 500
+    body = response.json()
+    assert body["error"]["code"] == "INTERNAL_SERVER_ERROR"
+    assert "sensitive internal database detail" not in body["error"]["message"]

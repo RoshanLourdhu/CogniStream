@@ -7,6 +7,7 @@ in a later milestone.
 
 from datetime import datetime, timezone
 
+from app.core.exceptions import DuplicateActivityError
 from app.models.activity import (
     ActivityIngestResponse,
     ActivityListResponse,
@@ -25,9 +26,14 @@ class ActivityService:
 
     def __init__(self) -> None:
         self._activities: list[DeveloperActivityEvent] = []
+        self._seen_event_ids: set[str] = set()
 
     def ingest_activity(self, event: DeveloperActivityEvent) -> ActivityIngestResponse:
-        """Record a validated developer activity event in the current session."""
+        """Record a validated developer activity event if its event_id is unique."""
+        if event.event_id in self._seen_event_ids:
+            raise DuplicateActivityError(event.event_id)
+
+        self._seen_event_ids.add(event.event_id)
         self._activities.append(event)
         return ActivityIngestResponse(
             status="accepted",
@@ -49,8 +55,9 @@ class ActivityService:
         )
 
     def clear(self) -> None:
-        """Clear in-memory session activities (primarily for testing)."""
+        """Clear in-memory session activities and seen IDs (primarily for testing)."""
         self._activities.clear()
+        self._seen_event_ids.clear()
 
 
 activity_service = ActivityService()

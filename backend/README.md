@@ -19,7 +19,8 @@ backend/
 │   │       └── activities.py    # POST & GET /api/v1/activities endpoints
 │   ├── core/
 │   │   ├── __init__.py
-│   │   └── config.py            # Environment-backed application settings
+│   │   ├── config.py            # Environment-backed application settings
+│   │   └── exceptions.py        # Domain exceptions & global error handlers
 │   ├── models/
 │   │   ├── __init__.py
 │   │   └── activity.py          # Pydantic schemas & validation rules
@@ -105,6 +106,56 @@ Supported `source` values: `github`, `slack`, `jira`, `vscode`.
 
 ### `GET /api/v1/activities`
 Returns all developer activity events received during the current application session (`storage_mode: "in-memory (session-only)"`).
+
+## Validation & Duplicate Detection
+
+- **Required Fields (`event_id`, `developer_id`, `event_type`, `application`):** Must be non-empty, non-whitespace strings (up to 255 characters).
+- **Activity Source (`source`):** Must be one of `github`, `slack`, `jira`, or `vscode`.
+- **Timestamp (`timestamp`):** Must be a valid ISO-8601 datetime string (numeric/boolean or blank values are rejected).
+- **Activity Details (`activity_details`):** Must be a JSON-compatible object (`dict`) with non-empty string keys.
+- **Duplicate Event Detection:** `ActivityService` tracks ingested `event_id` values in the current session. Submitting an existing `event_id` is rejected with `409 Conflict` and is not stored twice.
+
+## HTTP Status Codes & Error Responses
+
+| Status Code | Meaning |
+|---|---|
+| `200 OK` | Successful health check or session activity retrieval |
+| `201 Created` | Activity event validated and accepted into the current session |
+| `409 Conflict` | Duplicate `event_id` already ingested in the current session |
+| `422 Unprocessable Entity` | Payload validation failed |
+| `500 Internal Server Error` | Unexpected internal error (internal details are not exposed) |
+
+#### Example Duplicate-Event Response (`409 Conflict`)
+
+```json
+{
+  "error": {
+    "code": "DUPLICATE_EVENT",
+    "message": "Activity event with event_id 'evt-001' has already been ingested.",
+    "details": {
+      "event_id": "evt-001"
+    }
+  }
+}
+```
+
+#### Example Validation Error Response (`422 Unprocessable Entity`)
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Request payload validation failed.",
+    "details": [
+      {
+        "field": "body.event_id",
+        "message": "Value error, event_id must not be empty or whitespace-only.",
+        "type": "value_error"
+      }
+    ]
+  }
+}
+```
 
 ## Running Tests
 
