@@ -26,10 +26,13 @@ backend/
 │   │   └── activity.py          # Pydantic schemas & validation rules
 │   └── services/
 │       ├── __init__.py
-│       └── activity_service.py  # In-memory session activity service
+│       ├── activity_service.py    # In-memory session activity & batch service
+│       ├── event_normalizer.py    # Adapter from simulator schema to API schema
+│       └── simulator_client.py    # HTTP client for Sam's Activity Simulator API
 ├── tests/
 │   ├── test_health.py
-│   └── test_activities.py
+│   ├── test_activities.py
+│   └── test_simulator_integration.py
 ├── .env.example
 ├── README.md
 └── requirements.txt
@@ -164,3 +167,52 @@ Run the test suite from inside the `backend` directory:
 ```bash
 python -m pytest -v
 ```
+
+## Activity Simulator Integration & Event Normalization
+
+> **Future Milestones:** Persistent **ClickHouse** storage and **Apache Airflow** DAG scheduling are planned for upcoming integration phases and are not yet active in this service.
+
+### Why Event Normalization Is Required
+
+Sam's Activity Simulator (`origin/sam`) emits events using `ActivityEvent` (`vscode_activitywatch`, `developer_name`, `duration_sec`, `category`, `is_interruption`, `context_tag`, `metadata`), whereas the FastAPI ingestion API expects `DeveloperActivityEvent` (`vscode`, `application`, `activity_details`). The event normalizer (`app/services/event_normalizer.py`) bridges both schemas without altering existing API contracts or discarding simulator telemetry.
+
+### Data Flow
+
+```text
+Sam's Activity Simulator
+        |
+        v
+Simulator Client
+        |
+        v
+Event Normalizer
+        |
+        v
+Pydantic Validation
+        |
+        v
+FastAPI Activity Service
+        |
+        v
+Activity Ingestion API
+```
+
+### Schema Mapping Decisions
+
+| Simulator Field (`ActivityEvent`) | Normalized Field (`DeveloperActivityEvent`) | Mapping Rule |
+|---|---|---|
+| `event_id` | `event_id` | Preserved directly; required non-blank string |
+| `developer_id` | `developer_id` | Preserved directly; required non-blank string |
+| `source` | `source` | Normalized lowercase; `vscode_activitywatch` maps to `vscode` (`raw_source` preserved) |
+| *(derived)* | `application` | Derived consistently (`github` -> `GitHub`, `slack` -> `Slack`, `jira` -> `Jira`, `vscode` -> `VS Code`) |
+| `event_type` | `event_type` | Preserved directly; required non-blank string |
+| `timestamp` | `timestamp` | Validated as ISO-8601 datetime |
+| `metadata` | `activity_details` | Copied into `activity_details` as JSON object |
+| `developer_name`, `duration_sec`, `category`, `is_interruption`, `context_tag` | `activity_details.*` | Preserved inside `activity_details` so no telemetry is lost |
+
+### Configuration Requirements
+
+Set optional environment variables in `backend/.env` (see `backend/.env.example`):
+
+- `COGNISTREAM_SIMULATOR_URL` (default: `http://localhost:8001`) — Base URL for Sam's simulator mock API (`GET /events`, `GET /events/{source_name}`).
+- `COGNISTREAM_SIMULATOR_TIMEOUT` (default: `5.0`) — HTTP request timeout in seconds for `SimulatorClient`.

@@ -6,12 +6,17 @@ in a later milestone.
 """
 
 from datetime import datetime, timezone
+from typing import Any
 
 from app.core.exceptions import DuplicateActivityError
 from app.models.activity import (
     ActivityIngestResponse,
     ActivityListResponse,
     DeveloperActivityEvent,
+)
+from app.services.event_normalizer import (
+    EventNormalizationError,
+    normalize_simulator_event,
 )
 
 SESSION_STORAGE_MODE = "in-memory (session-only)"
@@ -43,6 +48,39 @@ class ActivityService:
             storage_mode=SESSION_STORAGE_MODE,
             event=event,
         )
+
+    def ingest_simulator_event(self, raw_event: dict[str, Any]) -> ActivityIngestResponse:
+        """Normalize a raw simulator event and ingest it into the current session."""
+        normalized_event = normalize_simulator_event(raw_event)
+        return self.ingest_activity(normalized_event)
+
+    def ingest_simulator_batch(
+        self,
+        raw_events: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Normalize and ingest a batch of simulator events, reporting per-item outcomes."""
+        ingested_ids: list[str] = []
+        duplicate_ids: list[str] = []
+        errors: list[dict[str, Any]] = []
+
+        for idx, raw_event in enumerate(raw_events):
+            try:
+                result = self.ingest_simulator_event(raw_event)
+                ingested_ids.append(result.event_id)
+            except DuplicateActivityError as exc:
+                duplicate_ids.append(exc.event_id)
+            except EventNormalizationError as exc:
+                errors.append({"index": idx, "error": str(exc)})
+
+        return {
+            "total": len(raw_events),
+            "ingested_count": len(ingested_ids),
+            "duplicate_count": len(duplicate_ids),
+            "failed_count": len(errors),
+            "ingested_event_ids": ingested_ids,
+            "duplicate_event_ids": duplicate_ids,
+            "errors": errors,
+        }
 
     def list_activities(self) -> ActivityListResponse:
         """Return all activity events received during the current session."""
