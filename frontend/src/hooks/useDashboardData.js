@@ -6,17 +6,14 @@ import { fetchDashboardAnalytics } from '../services/api';
  */
 export function useDashboardData(initialRange = '7d') {
   const [range, setRange] = useState(initialRange);
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState({ loadedRange: null, data: null });
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
 
     fetchDashboardAnalytics(range).then((result) => {
       if (active) {
-        setData(result);
-        setLoading(false);
+        setState({ loadedRange: range, data: result });
       }
     });
 
@@ -25,5 +22,7 @@ export function useDashboardData(initialRange = '7d') {
     };
   }, [range]);
 
-  return { range, setRange, data, loading };
+  const loading = state.loadedRange !== range;
+
+  return { range, setRange, data: state.data, loading };
 }

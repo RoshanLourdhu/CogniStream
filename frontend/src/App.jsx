@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NAV_ITEMS } from './components/Sidebar';
+import { NAV_ITEMS } from './utils/navigation';
 import { useDashboardData } from './hooks/useDashboardData';
 import DashboardLayout from './layouts/DashboardLayout';
 import DashboardPage from './pages/DashboardPage';

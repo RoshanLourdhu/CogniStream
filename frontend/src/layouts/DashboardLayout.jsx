@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Navbar from '../components/Navbar';
-import Sidebar, { NAV_ITEMS } from '../components/Sidebar';
+import Sidebar from '../components/Sidebar';
+import { NAV_ITEMS } from '../utils/navigation';
 
 /**
  * Main responsive shell layout for the CogniStream analytics dashboard.
