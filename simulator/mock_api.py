@@ -1,7 +1,7 @@
 ﻿from fastapi import FastAPI, HTTPException, Query
 from typing import Optional
-from activity_simulator import generate_dataset
-from schema import VALID_SOURCES
+from simulator.activity_simulator import generate_dataset
+from simulator.schema import VALID_SOURCES
 
 app = FastAPI(
     title="CogniStream Activity Mock API",
