@@ -1,11 +1,15 @@
 ﻿import argparse
 import json
 import random
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Dict, Any
 
-from schema import ActivityEvent
+try:
+    from simulator.schema import ActivityEvent
+except ImportError:
+    from schema import ActivityEvent
 
 DEVELOPERS = [
     {"id": "DEV-01", "name": "Arjun Mehta", "role": "Backend Engineer", "profile": "flow_focused"},
@@ -27,6 +31,10 @@ SLACK_CHANNELS = ["#engineering", "#backend-alerts", "#standup", "#pr-reviews"]
 
 def iso_utc(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def next_event_id(rng: random.Random) -> str:
+    return str(uuid.UUID(int=rng.getrandbits(128), version=4))
 
 
 def simulate_developer_day(dev: Dict[str, str], day_start: datetime, rng: random.Random) -> List[Dict[str, Any]]:
@@ -63,6 +71,7 @@ def simulate_developer_day(dev: Dict[str, str], day_start: datetime, rng: random
                         "is_dm": rng.random() < 0.4,
                         "messages_sent": rng.randint(1, 5),
                     },
+                    event_id=next_event_id(rng),
                 ))
             elif source == "jira":
                 duration = rng.randint(120, 480)
@@ -84,6 +93,7 @@ def simulate_developer_day(dev: Dict[str, str], day_start: datetime, rng: random
                         "transition": rng.choice(["In Progress -> Review", "To Do -> In Progress", "Comment Added"]),
                         "context_switched": switched,
                     },
+                    event_id=next_event_id(rng),
                 ))
             else:
                 duration = rng.randint(300, 900)
@@ -102,6 +112,7 @@ def simulate_developer_day(dev: Dict[str, str], day_start: datetime, rng: random
                         "comments_left": rng.randint(1, 6),
                         "approved": rng.random() < 0.7,
                     },
+                    event_id=next_event_id(rng),
                 ))
 
             current_time += timedelta(seconds=duration + rng.randint(60, 300))
@@ -124,6 +135,7 @@ def simulate_developer_day(dev: Dict[str, str], day_start: datetime, rng: random
                     "keystrokes": int(coding_duration * rng.uniform(0.4, 0.9)),
                     "lines_modified": rng.randint(8, 85),
                 },
+                event_id=next_event_id(rng),
             ))
             current_time += timedelta(seconds=coding_duration)
 
@@ -144,13 +156,14 @@ def simulate_developer_day(dev: Dict[str, str], day_start: datetime, rng: random
                         "branch": f"feat/{current_ticket.lower()}",
                         "files_changed": rng.randint(1, 5),
                     },
+                    event_id=next_event_id(rng),
                 ))
                 current_time += timedelta(seconds=commit_dur + rng.randint(60, 240))
 
     return events
 
 
-def generate_dataset(days: int = 5, seed: int = 42, output_path: str = "simulator/data/sample_events.json") -> List[Dict[str, Any]]:
+def build_dataset(days: int = 5, seed: int = 42) -> List[Dict[str, Any]]:
     rng = random.Random(seed)
     start_date = datetime(2026, 12, 14, 9, 0, 0, tzinfo=timezone.utc)
     all_events: List[Dict[str, Any]] = []
@@ -161,6 +174,11 @@ def generate_dataset(days: int = 5, seed: int = 42, output_path: str = "simulato
             all_events.extend(simulate_developer_day(dev, day_start, rng))
 
     all_events.sort(key=lambda e: e["timestamp"])
+    return all_events
+
+
+def generate_dataset(days: int = 5, seed: int = 42, output_path: str = "simulator/data/sample_events.json") -> List[Dict[str, Any]]:
+    all_events = build_dataset(days=days, seed=seed)
 
     out_file = Path(output_path)
     out_file.parent.mkdir(parents=True, exist_ok=True)

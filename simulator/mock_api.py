@@ -1,6 +1,6 @@
 ﻿from fastapi import FastAPI, HTTPException, Query
 from typing import Optional
-from simulator.activity_simulator import generate_dataset
+from simulator.activity_simulator import build_dataset
 from simulator.schema import VALID_SOURCES
 
 app = FastAPI(
@@ -9,9 +9,11 @@ app = FastAPI(
     version="1.0.0",
 )
 
+
 @app.get("/health")
 def health_check():
     return {"status": "ok", "service": "cognistream-activity-simulator"}
+
 
 @app.get("/events")
 def get_all_events(
@@ -19,12 +21,13 @@ def get_all_events(
     seed: int = Query(default=42),
     source: Optional[str] = Query(default=None),
 ):
-    events = generate_dataset(days=days, seed=seed, output_path="simulator/data/latest_api_batch.json")
+    events = build_dataset(days=days, seed=seed)
     if source:
         if source not in VALID_SOURCES:
             raise HTTPException(status_code=400, detail=f"Invalid source. Must be one of {sorted(VALID_SOURCES)}")
         events = [e for e in events if e["source"] == source]
     return {"count": len(events), "events": events}
+
 
 @app.get("/events/{source_name}")
 def get_events_by_source(
@@ -42,6 +45,6 @@ def get_events_by_source(
     normalized = source_map.get(source_name.lower())
     if not normalized:
         raise HTTPException(status_code=404, detail="Unknown source endpoint")
-    events = generate_dataset(days=days, seed=seed, output_path="simulator/data/latest_api_batch.json")
+    events = build_dataset(days=days, seed=seed)
     filtered = [e for e in events if e["source"] == normalized]
     return {"source": normalized, "count": len(filtered), "events": filtered}

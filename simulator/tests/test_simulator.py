@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from schema import ActivityEvent
 from activity_simulator import generate_dataset
+from simulator.activity_simulator import build_dataset
 from validate_data import validate_file
 
 
@@ -32,12 +33,18 @@ class TestCogniStreamSimulator(unittest.TestCase):
         with self.assertRaises(ValueError):
             ActivityEvent.create("DEV-01", "Arjun", "2026-12-16T10:00:00Z", -10, "slack", "msg", "communication", True, "#general")
 
-    def test_deterministic_generation_and_validation(self):
+    def test_deterministic_ids_and_uniqueness(self):
+        batch_a = build_dataset(days=2, seed=99)
+        batch_b = build_dataset(days=2, seed=99)
+        ids_a = [e["event_id"] for e in batch_a]
+        ids_b = [e["event_id"] for e in batch_b]
+        self.assertEqual(ids_a, ids_b)
+        self.assertEqual(len(ids_a), len(set(ids_a)))
+
+    def test_generate_dataset_and_validation(self):
         test_out = "simulator/data/test_events.json"
-        batch_a = generate_dataset(days=2, seed=99, output_path=test_out)
-        batch_b = generate_dataset(days=2, seed=99, output_path=test_out)
-        self.assertEqual(len(batch_a), len(batch_b))
-        self.assertEqual(batch_a[0]["timestamp"], batch_b[0]["timestamp"])
+        batch = generate_dataset(days=2, seed=99, output_path=test_out)
+        self.assertGreater(len(batch), 0)
         self.assertTrue(validate_file(test_out))
 
 

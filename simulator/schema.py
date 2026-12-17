@@ -5,6 +5,7 @@ import uuid
 VALID_SOURCES = {"vscode_activitywatch", "github", "slack", "jira"}
 VALID_CATEGORIES = {"deep_work", "code_review", "communication", "task_management", "idle"}
 
+
 @dataclass
 class ActivityEvent:
     event_id: str
@@ -31,6 +32,7 @@ class ActivityEvent:
         is_interruption: bool,
         context_tag: str,
         metadata: Optional[Dict[str, Any]] = None,
+        event_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if source not in VALID_SOURCES:
             raise ValueError(f"Invalid source: {source}")
@@ -41,7 +43,7 @@ class ActivityEvent:
 
         return asdict(
             ActivityEvent(
-                event_id=str(uuid.uuid4()),
+                event_id=event_id or str(uuid.uuid4()),
                 developer_id=developer_id,
                 developer_name=developer_name,
                 timestamp=timestamp,
