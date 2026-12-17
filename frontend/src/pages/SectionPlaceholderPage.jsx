@@ -1,4 +1,5 @@
 import { Badge, Card, Text, Title } from '@tremor/react';
+import { Plug, WifiOff } from 'lucide-react';
 
 const SECTION_DESCRIPTIONS = {
   flow: 'Detailed timeline of uninterrupted deep-work blocks and IDE activity windows.',
@@ -9,22 +10,43 @@ const SECTION_DESCRIPTIONS = {
 };
 
 /**
- * Clean placeholder view for secondary navigation sections during Day 1 setup.
+ * Clean placeholder view for secondary navigation sections.
  */
-export default function SectionPlaceholderPage({ sectionId, title, apiEndpoint }) {
+export default function SectionPlaceholderPage({
+  sectionId,
+  title,
+  apiEndpoint,
+  connectedToBackend = false,
+  backendStatusMessage,
+}) {
+  const StatusIcon = connectedToBackend ? Plug : WifiOff;
+
   return (
-    <Card className="bg-slate-900/90 ring-slate-800 border border-slate-800/80">
+    <Card className="border border-slate-800/90 bg-slate-900/90 p-5 ring-slate-800">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Title className="text-slate-100">{title}</Title>
-        <Badge color="indigo" size="xs">
-          Ready for FastAPI Integration
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800 text-slate-300 ring-1 ring-slate-700">
+            <StatusIcon className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <Title className="text-slate-100">{title}</Title>
+        </div>
+        <Badge color={connectedToBackend ? 'indigo' : 'amber'} size="xs">
+          {connectedToBackend ? 'Ready for FastAPI Integration' : 'Integration Unavailable'}
         </Badge>
       </div>
-      <Text className="mt-2 text-slate-400">
+      <Text className="mt-3 text-slate-400">
         {SECTION_DESCRIPTIONS[sectionId] || 'Module scaffolded for upcoming sprint features.'}
       </Text>
-      <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-400">
-        Configured API base URL: <span className="font-mono text-indigo-300">{apiEndpoint}</span>
+      <div className="mt-4 space-y-1.5 rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-400">
+        <div>
+          Configured API base URL:{' '}
+          <span className="font-mono text-indigo-300">{apiEndpoint}</span>
+        </div>
+        {!connectedToBackend && (
+          <div className="text-amber-300/90">
+            Status: {backendStatusMessage || 'Backend service unavailable.'}
+          </div>
+        )}
       </div>
     </Card>
   );

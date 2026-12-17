@@ -1,28 +1,65 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { fetchDashboardAnalytics } from '../services/api';
 
 /**
- * Manage dashboard analytics state and selected time window.
+ * Manage dashboard analytics state, selected date window, error handling, and retries.
  */
 export function useDashboardData(initialRange = '7d') {
   const [range, setRange] = useState(initialRange);
-  const [state, setState] = useState({ loadedRange: null, data: null });
+  const [reloadToken, setReloadToken] = useState(0);
+  const [state, setState] = useState({
+    loadedKey: null,
+    data: null,
+    error: null,
+  });
+
+  const requestKey = `${range}:${reloadToken}`;
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
 
-    fetchDashboardAnalytics(range).then((result) => {
-      if (active) {
-        setState({ loadedRange: range, data: result });
-      }
-    });
+    fetchDashboardAnalytics(range, { signal: controller.signal })
+      .then((result) => {
+        if (active) {
+          setState({
+            loadedKey: requestKey,
+            data: result,
+            error: null,
+          });
+        }
+      })
+      .catch((err) => {
+        if (err?.name === 'AbortError') return;
+        if (active) {
+          setState({
+            loadedKey: requestKey,
+            data: null,
+            error:
+              err?.message ||
+              'Failed to load analytics data. Please try again.',
+          });
+        }
+      });
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [range]);
+  }, [range, requestKey]);
 
-  const loading = state.loadedRange !== range;
+  const refetch = useCallback(() => {
+    setReloadToken((prev) => prev + 1);
+  }, []);
 
-  return { range, setRange, data: state.data, loading };
+  const loading = state.loadedKey !== requestKey;
+
+  return {
+    range,
+    setRange,
+    data: state.data,
+    error: loading ? null : state.error,
+    loading,
+    refetch,
+  };
 }

@@ -1,158 +1,123 @@
 import {
   computeComparisonDelta,
   filterRecordsByDateRange,
+  formatDateWindow,
   formatReadableDate,
   getDateRangeMeta,
   getPreviousWindowRecords,
 } from '../utils/dateFilters';
+import {
+  SAMPLE_DAILY_DATASET,
+  SAMPLE_REFERENCE_DATE,
+  SAMPLE_SESSIONS,
+  SOURCE_RECOVERY_MINUTES,
+} from './sampleData';
 
-const API_BASE_URL =
+const RAW_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
-const HEALTH_URL = API_BASE_URL.replace(/\/api\/v1\/?$/, '') + '/health';
-const REFERENCE_DATE = '2026-12-15';
+export const API_BASE_URL = RAW_BASE_URL.replace(/\/+$/, '');
+const HEALTH_URL = `${API_BASE_URL.replace(/\/api\/v1$/, '')}/health`;
+const DEFAULT_TIMEOUT_MS = 1500;
 
-/**
- * Generate a deterministic 90-day sample dataset for frontend preview when
- * analytics endpoints are not yet available on the backend.
- */
-function buildSampleDailyDataset(days = 90) {
-  const end = new Date(`${REFERENCE_DATE}T00:00:00Z`);
-  const records = [];
-
-  for (let offset = days - 1; offset >= 0; offset -= 1) {
-    const current = new Date(end.getTime() - offset * 86400000);
-    const isoDate = current.toISOString().slice(0, 10);
-    const dayOfWeek = current.getUTCDay(); // 0 = Sun, 6 = Sat
-    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-    const wave = Math.sin((days - offset) * 0.45);
-    const secondary = Math.cos((days - offset) * 0.25);
-
-    const focusHours = Number(
-      (isWeekend ? 1.8 + 0.5 * wave : 4.2 + 0.9 * wave + 0.3 * secondary).toFixed(1),
-    );
-    const avgFlowDurationMin = Math.round(
-      isWeekend ? 48 + 8 * wave : 74 + 14 * wave + 5 * secondary,
-    );
-    const cognitiveLoad = Math.round(
-      isWeekend ? 26 + 6 * secondary : 48 - 10 * wave + 7 * secondary,
-    );
-
-    const slackCount = isWeekend ? 1 : Math.max(2, Math.round(6 + 2.5 * secondary));
-    const githubCount = isWeekend ? 1 : Math.max(1, Math.round(4 + 1.8 * wave));
-    const jiraCount = isWeekend ? 0 : Math.max(1, Math.round(3 + 1.4 * secondary));
-    const vscodeCount = isWeekend ? 1 : Math.max(1, Math.round(2 + 1.1 * wave));
-
-    const totalInterruptions =
-      slackCount + githubCount + jiraCount + vscodeCount;
-    const contextSwitches = Math.max(
-      2,
-      Math.round(totalInterruptions * 1.35 + (isWeekend ? 0 : 2)),
-    );
-
-    records.push({
-      date: isoDate,
-      focusHours,
-      avgFlowDurationMin,
-      cognitiveLoad: Math.max(18, Math.min(85, cognitiveLoad)),
-      contextSwitches,
-      interruptionsBySource: {
-        GitHub: githubCount,
-        Slack: slackCount,
-        Jira: jiraCount,
-        'VS Code': vscodeCount,
-      },
-    });
+export class ApiError extends Error {
+  constructor(message, { status = null, code = 'NETWORK_ERROR' } = {}) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
   }
-
-  return records;
 }
 
-const SAMPLE_DAILY_DATASET = buildSampleDailyDataset(90);
+/**
+ * Centralized JSON request helper with timeout, AbortSignal support, and normalized errors.
+ * @param {string} url
+ * @param {{ signal?: AbortSignal, timeoutMs?: number }} [options]
+ */
+async function requestJson(url, { signal, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-const SAMPLE_SESSIONS = [
-  {
-    id: 'FS-208',
-    date: '2026-12-15',
-    workspace: 'cognistream-frontend',
-    source: 'VS Code · GitHub',
-    durationMinutes: 118,
-    switches: 2,
-    cognitiveLoad: 36,
-  },
-  {
-    id: 'FS-207',
-    date: '2026-12-14',
-    workspace: 'api-ingestion-pipeline',
-    source: 'VS Code · GitHub',
-    durationMinutes: 94,
-    switches: 4,
-    cognitiveLoad: 52,
-  },
-  {
-    id: 'FS-206',
-    date: '2026-12-12',
-    workspace: 'activity-validation-rules',
-    source: 'VS Code · Jira',
-    durationMinutes: 76,
-    switches: 6,
-    cognitiveLoad: 68,
-  },
-  {
-    id: 'FS-205',
-    date: '2026-12-10',
-    workspace: 'dashboard-charts',
-    source: 'VS Code · Slack',
-    durationMinutes: 105,
-    switches: 3,
-    cognitiveLoad: 41,
-  },
-  {
-    id: 'FS-198',
-    date: '2026-11-29',
-    workspace: 'airflow-dag-prototype',
-    source: 'VS Code · GitHub',
-    durationMinutes: 88,
-    switches: 5,
-    cognitiveLoad: 59,
-  },
-  {
-    id: 'FS-184',
-    date: '2026-11-20',
-    workspace: 'clickhouse-schema-draft',
-    source: 'VS Code · Jira',
-    durationMinutes: 64,
-    switches: 7,
-    cognitiveLoad: 74,
-  },
-  {
-    id: 'FS-142',
-    date: '2026-10-18',
-    workspace: 'telemetry-event-model',
-    source: 'VS Code · GitHub',
-    durationMinutes: 125,
-    switches: 2,
-    cognitiveLoad: 34,
-  },
-  {
-    id: 'FS-119',
-    date: '2026-09-28',
-    workspace: 'cognistream-bootstrap',
-    source: 'VS Code',
-    durationMinutes: 110,
-    switches: 3,
-    cognitiveLoad: 39,
-  },
-];
+  const onExternalAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      clearTimeout(timer);
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
 
-const SOURCE_RECOVERY_MINUTES = {
-  GitHub: 16,
-  Slack: 14,
-  Jira: 12,
-  'VS Code': 9,
-};
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      throw new ApiError(`API responded with status ${response.status}`, {
+        status: response.status,
+        code: 'HTTP_ERROR',
+      });
+    }
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return null;
+    }
+    return await response.json();
+  } catch (error) {
+    if (error?.name === 'AbortError' && signal?.aborted) {
+      throw error;
+    }
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    throw new ApiError(
+      error?.name === 'AbortError'
+        ? 'Backend health check timed out.'
+        : 'Unable to reach FastAPI backend.',
+      { code: error?.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR' },
+    );
+  } finally {
+    clearTimeout(timer);
+    if (signal) {
+      signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
+/**
+ * Probe FastAPI /health endpoint without inventing analytics endpoints.
+ * @param {{ signal?: AbortSignal }} [options]
+ * @returns {Promise<{ reachable: boolean, reason: string | null }>}
+ */
+export async function checkBackendAvailability({ signal } = {}) {
+  try {
+    await requestJson(HEALTH_URL, { signal, timeoutMs: DEFAULT_TIMEOUT_MS });
+    return { reachable: true, reason: null };
+  } catch (error) {
+    if (error?.name === 'AbortError' && signal?.aborted) {
+      throw error;
+    }
+    return {
+      reachable: false,
+      reason: error?.message || 'Backend service unavailable.',
+    };
+  }
+}
 
 function aggregateMetrics(records) {
-  const daysCount = records.length || 1;
+  if (!records || records.length === 0) {
+    return {
+      hasData: false,
+      totalFocusMinutes: 0,
+      avgFlowDurationMinutes: 0,
+      totalContextSwitches: 0,
+      interruptionRate: 0,
+      avgCognitiveLoad: 0,
+    };
+  }
+
+  const daysCount = records.length;
   const totalFocusHours = records.reduce((sum, item) => sum + item.focusHours, 0);
   const totalFocusMinutes = Math.round(totalFocusHours * 60);
   const avgFlowDurationMinutes = Math.round(
@@ -177,6 +142,7 @@ function aggregateMetrics(records) {
   );
 
   return {
+    hasData: true,
     totalFocusMinutes,
     avgFlowDurationMinutes,
     totalContextSwitches,
@@ -186,6 +152,8 @@ function aggregateMetrics(records) {
 }
 
 function buildInterruptionSeries(records) {
+  if (!records || records.length === 0) return [];
+
   const sources = ['GitHub', 'Slack', 'Jira', 'VS Code'];
   const totals = { GitHub: 0, Slack: 0, Jira: 0, 'VS Code': 0 };
 
@@ -195,6 +163,9 @@ function buildInterruptionSeries(records) {
     });
   });
 
+  const hasAnyInterruptions = Object.values(totals).some((count) => count > 0);
+  if (!hasAnyInterruptions) return [];
+
   return sources.map((source) => ({
     source,
     Interruptions: totals[source],
@@ -202,45 +173,44 @@ function buildInterruptionSeries(records) {
   }));
 }
 
-async function checkBackendAvailability() {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1200);
-  try {
-    const response = await fetch(HEALTH_URL, { signal: controller.signal });
-    return response.ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Fetch dashboard analytics for a given range ('7d' | '30d' | '90d').
- * Analytics endpoints are not yet exposed by FastAPI, so consistent sample
- * data is used and explicitly flagged as sample data.
+ * Keeps sample data clearly separated from live API status until FastAPI
+ * analytics endpoints are implemented.
  * @param {'7d' | '30d' | '90d'} range
+ * @param {{ signal?: AbortSignal, simulateError?: boolean }} [options]
  */
-export async function fetchDashboardAnalytics(range = '7d') {
+export async function fetchDashboardAnalytics(
+  range = '7d',
+  { signal, simulateError = false } = {},
+) {
+  if (simulateError) {
+    throw new ApiError(
+      'Unable to load CogniStream analytics. Please check your connection and retry.',
+      { code: 'SIMULATED_ERROR' },
+    );
+  }
+
   const rangeMeta = getDateRangeMeta(range);
-  const backendReachable = await checkBackendAvailability();
+  const backendHealth = await checkBackendAvailability({ signal });
 
   const currentRecords = filterRecordsByDateRange(
     SAMPLE_DAILY_DATASET,
     rangeMeta.id,
-    REFERENCE_DATE,
+    SAMPLE_REFERENCE_DATE,
   );
   const previousRecords = getPreviousWindowRecords(
     SAMPLE_DAILY_DATASET,
     rangeMeta.id,
-    REFERENCE_DATE,
+    SAMPLE_REFERENCE_DATE,
   );
 
   const currentAgg = aggregateMetrics(currentRecords);
-  const hasComparison = previousRecords.length > 0;
+  const hasComparison = currentAgg.hasData && previousRecords.length > 0;
   const previousAgg = hasComparison ? aggregateMetrics(previousRecords) : null;
 
   const kpis = {
+    hasData: currentAgg.hasData,
     totalFocusMinutes: currentAgg.totalFocusMinutes,
     totalFocusDelta: previousAgg
       ? computeComparisonDelta(
@@ -287,13 +257,17 @@ export async function fetchDashboardAnalytics(range = '7d') {
   const recentSessions = filterRecordsByDateRange(
     SAMPLE_SESSIONS,
     rangeMeta.id,
-    REFERENCE_DATE,
+    SAMPLE_REFERENCE_DATE,
   );
 
   return {
     apiEndpoint: API_BASE_URL,
-    connectedToBackend: backendReachable,
+    healthEndpoint: HEALTH_URL,
+    connectedToBackend: backendHealth.reachable,
+    backendStatusMessage: backendHealth.reason,
     isSampleData: true,
+    hasData: currentAgg.hasData,
+    dateWindowLabel: formatDateWindow(rangeMeta.id, SAMPLE_REFERENCE_DATE),
     rangeMeta,
     kpis,
     flowTrends,

@@ -1,13 +1,14 @@
-import { BadgeDelta, Card, Flex, Metric, Text } from '@tremor/react';
+import { Badge, BadgeDelta, Card, Flex, Metric, Text } from '@tremor/react';
 
 /**
- * Reusable KPI card powered by Tremor with optional Lucide icon and comparison badge.
+ * Reusable KPI card powered by Tremor with Lucide icon and valid comparison badge.
  */
 export default function MetricCard({
   title,
   value,
   delta,
   subtitle,
+  hasData = true,
   icon: Icon,
   accentClass = 'bg-indigo-500/15 text-indigo-400 ring-indigo-500/25',
 }) {
@@ -25,21 +26,25 @@ export default function MetricCard({
             )}
             <Text className="text-sm font-medium text-slate-300">{title}</Text>
           </div>
-          {delta?.text && (
+          {hasData && delta?.text ? (
             <BadgeDelta deltaType={delta.deltaType} size="xs">
               {delta.text}
             </BadgeDelta>
-          )}
+          ) : hasData ? (
+            <Badge color="slate" size="xs">
+              No baseline
+            </Badge>
+          ) : null}
         </Flex>
 
         <Metric className="mt-4 text-2xl font-bold tracking-tight text-slate-50 sm:text-3xl">
-          {value}
+          {hasData ? value : '—'}
         </Metric>
       </div>
 
       {subtitle && (
         <Text className="mt-3 text-xs leading-relaxed text-slate-400">
-          {subtitle}
+          {hasData ? subtitle : 'No activity recorded in this range'}
         </Text>
       )}
     </Card>

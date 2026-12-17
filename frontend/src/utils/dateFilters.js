@@ -46,9 +46,26 @@ function parseUtcDate(dateStr) {
  * @returns {string}
  */
 export function formatReadableDate(isoDate) {
+  if (!isoDate || typeof isoDate !== 'string') return '—';
   const parsed = parseUtcDate(isoDate);
   if (Number.isNaN(parsed.getTime())) return isoDate;
   return `${MONTHS[parsed.getUTCMonth()]} ${parsed.getUTCDate()}`;
+}
+
+/**
+ * Format the inclusive date window for a range (e.g. "Dec 9 – Dec 15, 2026").
+ * @param {'7d' | '30d' | '90d'} range
+ * @param {string} referenceIsoDate
+ * @returns {string}
+ */
+export function formatDateWindow(range, referenceIsoDate) {
+  const { days } = getDateRangeMeta(range);
+  const end = parseUtcDate(referenceIsoDate);
+  if (Number.isNaN(end.getTime())) return '';
+  const start = new Date(end.getTime() - (days - 1) * 86400000);
+  const startLabel = `${MONTHS[start.getUTCMonth()]} ${start.getUTCDate()}`;
+  const endLabel = `${MONTHS[end.getUTCMonth()]} ${end.getUTCDate()}, ${end.getUTCFullYear()}`;
+  return `${startLabel} – ${endLabel}`;
 }
 
 /**
@@ -60,13 +77,16 @@ export function formatReadableDate(isoDate) {
  * @returns {T[]}
  */
 export function filterRecordsByDateRange(records, range, referenceIsoDate) {
+  if (!Array.isArray(records) || records.length === 0) return [];
   const { days } = getDateRangeMeta(range);
   const end = parseUtcDate(referenceIsoDate);
+  if (Number.isNaN(end.getTime())) return [];
   const start = new Date(end.getTime() - (days - 1) * 86400000);
 
   return records.filter((record) => {
+    if (!record?.date) return false;
     const itemDate = parseUtcDate(record.date);
-    return itemDate >= start && itemDate <= end;
+    return !Number.isNaN(itemDate.getTime()) && itemDate >= start && itemDate <= end;
   });
 }
 
