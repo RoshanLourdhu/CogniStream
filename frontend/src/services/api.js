@@ -7,7 +7,9 @@ import {
   getPreviousWindowRecords,
 } from '../utils/dateFilters';
 import {
+  SAMPLE_ACTIVITY_TIMELINE,
   SAMPLE_DAILY_DATASET,
+  SAMPLE_INTEGRATION_DEFINITIONS,
   SAMPLE_REFERENCE_DATE,
   SAMPLE_SESSIONS,
   SOURCE_RECOVERY_MINUTES,
@@ -173,6 +175,183 @@ function buildInterruptionSeries(records) {
   }));
 }
 
+function aggregateToolActivity(records) {
+  if (!records || records.length === 0) {
+    return {
+      hasData: false,
+      totalActivities: 0,
+      githubTotal: 0,
+      slackTotal: 0,
+      jiraTotal: 0,
+      vscodeTotal: 0,
+      githubSummary: { commits: 0, pullRequests: 0, maxRepos: 0 },
+      slackSummary: { messages: 0, threads: 0, interruptions: 0 },
+      jiraSummary: { created: 0, completed: 0, updated: 0 },
+      vscodeSummary: { codingMinutes: 0, focusedMinutes: 0, sessions: 0 },
+    };
+  }
+
+  let githubTotal = 0;
+  let slackTotal = 0;
+  let jiraTotal = 0;
+  let vscodeTotal = 0;
+
+  let commits = 0;
+  let pullRequests = 0;
+  let maxRepos = 0;
+
+  let messages = 0;
+  let threads = 0;
+  let slackInterruptions = 0;
+
+  let created = 0;
+  let completed = 0;
+  let updated = 0;
+
+  let codingHours = 0;
+  let focusedHours = 0;
+  let sessions = 0;
+
+  records.forEach((record) => {
+    const tool = record.toolActivity;
+    if (!tool) return;
+
+    commits += tool.github.commits;
+    pullRequests += tool.github.pullRequests;
+    maxRepos = Math.max(maxRepos, tool.github.activeRepos);
+    githubTotal += tool.github.totalEvents;
+
+    messages += tool.slack.messages;
+    threads += tool.slack.threads;
+    slackInterruptions += tool.slack.interruptions;
+    slackTotal += tool.slack.totalEvents;
+
+    created += tool.jira.created;
+    completed += tool.jira.completed;
+    updated += tool.jira.updated;
+    jiraTotal += tool.jira.totalEvents;
+
+    codingHours += tool.vscode.codingHours;
+    focusedHours += tool.vscode.focusedCodingHours;
+    sessions += tool.vscode.sessions;
+    vscodeTotal += tool.vscode.totalEvents;
+  });
+
+  return {
+    hasData: true,
+    totalActivities: githubTotal + slackTotal + jiraTotal + vscodeTotal,
+    githubTotal,
+    slackTotal,
+    jiraTotal,
+    vscodeTotal,
+    githubSummary: { commits, pullRequests, maxRepos },
+    slackSummary: { messages, threads, interruptions: slackInterruptions },
+    jiraSummary: { created, completed, updated },
+    vscodeSummary: {
+      codingMinutes: Math.round(codingHours * 60),
+      focusedMinutes: Math.round(focusedHours * 60),
+      sessions,
+    },
+  };
+}
+
+function buildActivityAnalytics(currentRecords, previousRecords, rangeId, backendReachable) {
+  const currentToolAgg = aggregateToolActivity(currentRecords);
+  const prevToolAgg =
+    currentToolAgg.hasData && previousRecords.length > 0
+      ? aggregateToolActivity(previousRecords)
+      : null;
+
+  const overview = {
+    hasData: currentToolAgg.hasData,
+    totalActivities: currentToolAgg.totalActivities,
+    totalActivitiesDelta: prevToolAgg
+      ? computeComparisonDelta(
+          currentToolAgg.totalActivities,
+          prevToolAgg.totalActivities,
+          false,
+        )
+      : null,
+    githubTotal: currentToolAgg.githubTotal,
+    githubDelta: prevToolAgg
+      ? computeComparisonDelta(currentToolAgg.githubTotal, prevToolAgg.githubTotal, false)
+      : null,
+    slackTotal: currentToolAgg.slackTotal,
+    slackDelta: prevToolAgg
+      ? computeComparisonDelta(currentToolAgg.slackTotal, prevToolAgg.slackTotal, false)
+      : null,
+    jiraTotal: currentToolAgg.jiraTotal,
+    jiraDelta: prevToolAgg
+      ? computeComparisonDelta(currentToolAgg.jiraTotal, prevToolAgg.jiraTotal, false)
+      : null,
+    vscodeTotal: currentToolAgg.vscodeTotal,
+    vscodeDelta: prevToolAgg
+      ? computeComparisonDelta(currentToolAgg.vscodeTotal, prevToolAgg.vscodeTotal, false)
+      : null,
+  };
+
+  const githubTrend = currentRecords.map((record) => ({
+    date: formatReadableDate(record.date),
+    Commits: record.toolActivity.github.commits,
+    'Pull Requests': record.toolActivity.github.pullRequests,
+    'Active Repos': record.toolActivity.github.activeRepos,
+  }));
+
+  const slackTrend = currentRecords.map((record) => ({
+    date: formatReadableDate(record.date),
+    Messages: record.toolActivity.slack.messages,
+    'Thread Replies': record.toolActivity.slack.threads,
+    Interruptions: record.toolActivity.slack.interruptions,
+  }));
+
+  const jiraTrend = currentRecords.map((record) => ({
+    date: formatReadableDate(record.date),
+    'Tasks Created': record.toolActivity.jira.created,
+    'Tasks Completed': record.toolActivity.jira.completed,
+    'Issues Updated': record.toolActivity.jira.updated,
+  }));
+
+  const vscodeTrend = currentRecords.map((record) => ({
+    date: formatReadableDate(record.date),
+    'Coding Duration (hrs)': record.toolActivity.vscode.codingHours,
+    'Focused Coding (hrs)': record.toolActivity.vscode.focusedCodingHours,
+  }));
+
+  const timeline = filterRecordsByDateRange(
+    SAMPLE_ACTIVITY_TIMELINE,
+    rangeId,
+    SAMPLE_REFERENCE_DATE,
+  );
+
+  // Never claim any external integration is live unless verified via live endpoints.
+  const integrations = SAMPLE_INTEGRATION_DEFINITIONS.map((item) => ({
+    ...item,
+    status: backendReachable ? item.status : item.status === 'connected' ? 'unavailable' : item.status,
+  }));
+
+  return {
+    overview,
+    github: {
+      summary: currentToolAgg.githubSummary,
+      trend: githubTrend,
+    },
+    slack: {
+      summary: currentToolAgg.slackSummary,
+      trend: slackTrend,
+    },
+    jira: {
+      summary: currentToolAgg.jiraSummary,
+      trend: jiraTrend,
+    },
+    vscode: {
+      summary: currentToolAgg.vscodeSummary,
+      trend: vscodeTrend,
+    },
+    timeline,
+    integrations,
+  };
+}
+
 /**
  * Fetch dashboard analytics for a given range ('7d' | '30d' | '90d').
  * Keeps sample data clearly separated from live API status until FastAPI
@@ -260,6 +439,13 @@ export async function fetchDashboardAnalytics(
     SAMPLE_REFERENCE_DATE,
   );
 
+  const activityAnalytics = buildActivityAnalytics(
+    currentRecords,
+    previousRecords,
+    rangeMeta.id,
+    backendHealth.reachable,
+  );
+
   return {
     apiEndpoint: API_BASE_URL,
     healthEndpoint: HEALTH_URL,
@@ -273,5 +459,6 @@ export async function fetchDashboardAnalytics(
     flowTrends,
     interruptions,
     recentSessions,
+    activityAnalytics,
   };
 }
