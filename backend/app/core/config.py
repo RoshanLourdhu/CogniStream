@@ -21,6 +21,15 @@ class Settings:
     simulator_timeout_seconds: float = float(
         os.getenv("COGNISTREAM_SIMULATOR_TIMEOUT", "5.0")
     )
+    clickhouse_enabled: bool = (
+        os.getenv("CLICKHOUSE_ENABLED", "false").lower() == "true"
+    )
+    clickhouse_host: str = os.getenv("CLICKHOUSE_HOST", "localhost")
+    clickhouse_port: int = int(os.getenv("CLICKHOUSE_PORT", "8123"))
+    clickhouse_database: str = os.getenv("CLICKHOUSE_DATABASE", "cognistream")
+    clickhouse_table: str = os.getenv("CLICKHOUSE_TABLE", "activity_events")
+    clickhouse_user: str = os.getenv("CLICKHOUSE_USER", "default")
+    clickhouse_password: str = os.getenv("CLICKHOUSE_PASSWORD", "")
 
 
 settings = Settings()

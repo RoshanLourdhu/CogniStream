@@ -9,6 +9,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.db.clickhouse import DatabaseConnectionError
+
 logger = logging.getLogger(__name__)
 
 
@@ -93,6 +95,20 @@ def register_exception_handlers(app: FastAPI) -> None:
             content=build_error_payload(
                 code="HTTP_ERROR",
                 message=str(exc.detail),
+            ),
+        )
+
+    @app.exception_handler(DatabaseConnectionError)
+    async def database_connection_handler(
+        _request: Request,
+        exc: DatabaseConnectionError,
+    ) -> JSONResponse:
+        logger.error("Database connection error: %s", exc)
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=build_error_payload(
+                code="DATABASE_UNAVAILABLE",
+                message="Persistence backend is currently unavailable.",
             ),
         )
 

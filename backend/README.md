@@ -21,17 +21,24 @@ backend/
 │   │   ├── __init__.py
 │   │   ├── config.py            # Environment-backed application settings
 │   │   └── exceptions.py        # Domain exceptions & global error handlers
+│   ├── db/
+│   │   ├── __init__.py
+│   │   └── clickhouse.py        # Lazy ClickHouse connection lifecycle manager
 │   ├── models/
 │   │   ├── __init__.py
 │   │   └── activity.py          # Pydantic schemas & validation rules
+│   ├── repositories/
+│   │   ├── __init__.py
+│   │   └── activity_repository.py  # Persistence abstraction & adapters
 │   └── services/
 │       ├── __init__.py
-│       ├── activity_service.py    # In-memory session activity & batch service
+│       ├── activity_service.py    # Repository-backed activity & batch service
 │       ├── event_normalizer.py    # Adapter from simulator schema to API schema
 │       └── simulator_client.py    # HTTP client for Sam's Activity Simulator API
 ├── tests/
 │   ├── test_health.py
 │   ├── test_activities.py
+│   ├── test_repository_persistence.py
 │   └── test_simulator_integration.py
 ├── .env.example
 ├── README.md
@@ -216,3 +223,27 @@ Set optional environment variables in `backend/.env` (see `backend/.env.example`
 
 - `COGNISTREAM_SIMULATOR_URL` (default: `http://localhost:8001`) — Base URL for Sam's simulator mock API (`GET /events`, `GET /events/{source_name}`).
 - `COGNISTREAM_SIMULATOR_TIMEOUT` (default: `5.0`) — HTTP request timeout in seconds for `SimulatorClient`.
+
+## Repository Architecture & ClickHouse Readiness
+
+`ActivityService` delegates all persistence operations to the `ActivityRepository` abstraction in `app/repositories/activity_repository.py`, keeping API routes decoupled from database details.
+
+- **In-Memory Adapter (`InMemoryActivityRepository`, default):** Active when `CLICKHOUSE_ENABLED=false`. Stores events in memory for the current session only (`storage_mode: "in-memory (session-only)"`), supports duplicate `event_id` detection, batch insertion, and filtering by `developer_id`, `source`, and `limit`.
+- **ClickHouse Adapter (`ClickHouseActivityRepository`):** Selected when `CLICKHOUSE_ENABLED=true`. Uses `ClickHouseConnectionManager` (`app/db/clickhouse.py`) and maps `DeveloperActivityEvent` records to the `cognistream.activity_events` table schema (`event_id`, `developer_id`, `developer_name`, `timestamp`, `duration_sec`, `source`, `event_type`, `category`, `is_interruption`, `context_tag`, `metadata`).
+
+### ClickHouse Configuration Variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `CLICKHOUSE_ENABLED` | `false` | Enables ClickHouse repository & connection lifecycle |
+| `CLICKHOUSE_HOST` | `localhost` | ClickHouse server hostname |
+| `CLICKHOUSE_PORT` | `8123` | ClickHouse HTTP interface port |
+| `CLICKHOUSE_DATABASE` | `cognistream` | Target ClickHouse database |
+| `CLICKHOUSE_TABLE` | `activity_events` | Target ClickHouse table |
+| `CLICKHOUSE_USER` | `default` | ClickHouse username |
+| `CLICKHOUSE_PASSWORD` | *(empty)* | ClickHouse password |
+
+### Current Limitations & Future Integration
+
+- Live ClickHouse persistence is **not yet active** (`CLICKHOUSE_ENABLED=false` by default).
+- `ClickHouseActivityRepository.list_events()` and `clickhouse-connect` driver installation remain pending until Nisha's ClickHouse connection module (`analytics/src/clickhouse_connection.py`) and query layer are finalized and tested against a running ClickHouse instance.

@@ -1,10 +1,11 @@
 """Developer activity ingestion and retrieval API routes."""
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 
 from app.models.activity import (
     ActivityIngestResponse,
     ActivityListResponse,
+    ActivitySource,
     DeveloperActivityEvent,
     ErrorResponse,
 )
@@ -21,7 +22,7 @@ router = APIRouter(prefix="/activities", tags=["Activities"])
     responses={
         status.HTTP_409_CONFLICT: {
             "model": ErrorResponse,
-            "description": "Duplicate event_id already ingested in the current session.",
+            "description": "Duplicate event_id already ingested.",
         },
         status.HTTP_422_UNPROCESSABLE_ENTITY: {
             "model": ErrorResponse,
@@ -31,10 +32,14 @@ router = APIRouter(prefix="/activities", tags=["Activities"])
             "model": ErrorResponse,
             "description": "Unexpected internal server error.",
         },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "Persistence backend unavailable.",
+        },
     },
 )
 def ingest_activity(event: DeveloperActivityEvent) -> ActivityIngestResponse:
-    """Validate and accept a developer activity event into the current session."""
+    """Validate and accept a developer activity event."""
     return activity_service.ingest_activity(event)
 
 
@@ -42,7 +47,7 @@ def ingest_activity(event: DeveloperActivityEvent) -> ActivityIngestResponse:
     "",
     response_model=ActivityListResponse,
     status_code=status.HTTP_200_OK,
-    summary="List session developer activity events",
+    summary="List developer activity events",
     responses={
         status.HTTP_500_INTERNAL_SERVER_ERROR: {
             "model": ErrorResponse,
@@ -50,6 +55,14 @@ def ingest_activity(event: DeveloperActivityEvent) -> ActivityIngestResponse:
         },
     },
 )
-def list_activities() -> ActivityListResponse:
-    """Return developer activity events received during the current session."""
-    return activity_service.list_activities()
+def list_activities(
+    developer_id: str | None = Query(default=None, description="Filter by developer ID."),
+    source: ActivitySource | None = Query(default=None, description="Filter by source."),
+    limit: int | None = Query(default=None, ge=1, le=1000, description="Max events to return."),
+) -> ActivityListResponse:
+    """Return stored developer activity events with optional filtering."""
+    return activity_service.list_activities(
+        developer_id=developer_id,
+        source=source,
+        limit=limit,
+    )
