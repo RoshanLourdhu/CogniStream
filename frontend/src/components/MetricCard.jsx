@@ -13,10 +13,10 @@ export default function MetricCard({
   accentClass = 'bg-indigo-500/15 text-indigo-400 ring-indigo-500/25',
 }) {
   return (
-    <Card className="flex h-full flex-col justify-between border border-slate-800/90 bg-slate-900/90 p-5 ring-slate-800 transition hover:border-slate-700/90">
+    <Card className="flex h-full flex-col justify-between rounded-xl border border-slate-800/90 bg-slate-900/90 p-5 ring-slate-800 transition-colors hover:border-slate-700/90">
       <div>
         <Flex alignItems="center" justifyContent="between" className="gap-2">
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             {Icon && (
               <span
                 className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1 ${accentClass}`}
@@ -24,20 +24,26 @@ export default function MetricCard({
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </span>
             )}
-            <Text className="text-sm font-medium text-slate-300">{title}</Text>
+            <Text className="truncate text-sm font-medium text-slate-300">
+              {title}
+            </Text>
           </div>
           {hasData && delta?.text ? (
-            <BadgeDelta deltaType={delta.deltaType} size="xs">
+            <BadgeDelta
+              deltaType={delta.deltaType}
+              size="xs"
+              className="shrink-0"
+            >
               {delta.text}
             </BadgeDelta>
           ) : hasData ? (
-            <Badge color="slate" size="xs">
+            <Badge color="slate" size="xs" className="shrink-0">
               No baseline
             </Badge>
           ) : null}
         </Flex>
 
-        <Metric className="mt-4 text-2xl font-bold tracking-tight text-slate-50 sm:text-3xl">
+        <Metric className="mt-4 text-2xl font-bold tracking-tight tabular-nums text-slate-50 sm:text-3xl">
           {hasData ? value : '—'}
         </Metric>
       </div>

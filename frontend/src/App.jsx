@@ -41,6 +41,7 @@ export default function App() {
         apiEndpoint={data?.apiEndpoint || 'http://localhost:8000/api/v1'}
         connectedToBackend={Boolean(data?.connectedToBackend)}
         backendStatusMessage={data?.backendStatusMessage}
+        integrations={data?.activityAnalytics?.integrations || []}
       />
     );
   };

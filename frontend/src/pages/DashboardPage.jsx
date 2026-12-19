@@ -38,6 +38,7 @@ export default function DashboardPage({ data, loading, error, onRetry }) {
       <LoadingState
         title="Loading CogniStream Analytics"
         message="Aggregating focus sessions, context switches, and cognitive load metrics..."
+        kpiCount={4}
       />
     );
   }
@@ -88,7 +89,7 @@ export default function DashboardPage({ data, loading, error, onRetry }) {
         dateWindowLabel={dateWindowLabel}
       />
 
-      <Grid numItemsSm={2} numItemsLg={4} className="gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           title="Total Focus Time"
           value={formatMinutes(kpis.totalFocusMinutes)}
@@ -125,7 +126,7 @@ export default function DashboardPage({ data, loading, error, onRetry }) {
           accentClass="bg-rose-500/15 text-rose-400 ring-rose-500/25"
           subtitle="Avg daily interruptions across tracked tools"
         />
-      </Grid>
+      </div>
 
       {!hasData ? (
         <EmptyState
@@ -149,7 +150,7 @@ export default function DashboardPage({ data, loading, error, onRetry }) {
             />
           </Grid>
 
-          <Card className="border border-slate-800/90 bg-slate-900/90 p-5 ring-slate-800">
+          <Card className="rounded-xl border border-slate-800/90 bg-slate-900/90 p-5 ring-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <Title className="text-base font-semibold text-slate-100">

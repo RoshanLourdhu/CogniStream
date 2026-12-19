@@ -30,6 +30,7 @@ export default function DeveloperActivityPage({ data, loading, error, onRetry })
       <LoadingState
         title="Loading Developer Activity"
         message="Aggregating telemetry across GitHub, Slack, Jira, and VS Code..."
+        kpiCount={5}
       />
     );
   }
@@ -79,7 +80,7 @@ export default function DeveloperActivityPage({ data, loading, error, onRetry })
         dateWindowLabel={dateWindowLabel}
       />
 
-      <Grid numItemsSm={2} numItemsLg={5} className="gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
         <MetricCard
           title="Total Activities"
           value={formatCount(overview.totalActivities)}
@@ -125,7 +126,7 @@ export default function DeveloperActivityPage({ data, loading, error, onRetry })
           accentClass="bg-emerald-500/15 text-emerald-400 ring-emerald-500/25"
           subtitle="Active editor coding sessions"
         />
-      </Grid>
+      </div>
 
       {!hasData ? (
         <EmptyState

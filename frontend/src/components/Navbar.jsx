@@ -19,14 +19,14 @@ export default function Navbar({
         <button
           type="button"
           onClick={onToggleSidebar}
-          className="rounded-lg border border-slate-800 p-2 text-slate-300 hover:bg-slate-800 lg:hidden"
+          className="rounded-lg border border-slate-800 p-2 text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 lg:hidden"
           aria-label="Toggle navigation"
         >
           <Menu className="h-5 w-5" />
         </button>
         <div>
           <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-indigo-400 lg:hidden" />
+            <Activity className="h-4 w-4 text-indigo-400 lg:hidden" aria-hidden="true" />
             <h1 className="text-base font-semibold tracking-tight text-slate-100 sm:text-lg">
               {activeTabLabel}
             </h1>
@@ -51,7 +51,7 @@ export default function Navbar({
                 type="button"
                 aria-pressed={isSelected}
                 onClick={() => onRangeChange(option.id)}
-                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:px-3 ${
                   isSelected
                     ? 'bg-indigo-600 text-white shadow-sm'
                     : 'text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
