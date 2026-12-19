@@ -1,13 +1,30 @@
 """Persistence abstraction and repository adapters for developer activity events."""
 
 from abc import ABC, abstractmethod
+from datetime import timezone
 import json
 from typing import Any
+import uuid
 
 from app.core.config import Settings, settings
 from app.core.exceptions import DuplicateActivityError
 from app.db.clickhouse import ClickHouseConnectionManager, DatabaseConnectionError
 from app.models.activity import ActivitySource, DeveloperActivityEvent
+from app.services.event_normalizer import derive_application
+
+CLICKHOUSE_COLUMNS = (
+    "event_id",
+    "developer_id",
+    "developer_name",
+    "timestamp",
+    "duration_sec",
+    "source",
+    "event_type",
+    "category",
+    "is_interruption",
+    "context_tag",
+    "metadata",
+)
 
 
 class ActivityRepository(ABC):
@@ -115,13 +132,14 @@ class InMemoryActivityRepository(ActivityRepository):
 
 
 class ClickHouseActivityRepository(ActivityRepository):
-    """ClickHouse repository adapter aligned with cognistream.activity_events.
+    """ClickHouse repository adapter aligned with Nisha's cognistream.activity_events schema.
 
-    Prepared for Nisha's ClickHouse schema:
-      cognistream.activity_events (
-        event_id, developer_id, developer_name, timestamp, duration_sec,
-        source, event_type, category, is_interruption, context_tag, metadata
-      )
+    Schema compatibility notes:
+    - `cognistream.activity_events` uses `event_id UUID`; non-UUID event IDs are
+      deterministically mapped via UUIDv5 with the original ID preserved in
+      `metadata.raw_event_id`.
+    - `application` is preserved inside `metadata.application` since the SQL
+      table does not define a separate `application` column.
     """
 
     def __init__(self, connection_manager: ClickHouseConnectionManager) -> None:
@@ -136,15 +154,40 @@ class ClickHouseActivityRepository(ActivityRepository):
         return f"Events are persisted in ClickHouse table {self._manager.qualified_table}."
 
     @staticmethod
-    def to_clickhouse_row(event: DeveloperActivityEvent) -> dict[str, Any]:
+    def normalize_uuid(event_id: str) -> str:
+        """Return a canonical UUID string for ClickHouse's UUID column."""
+        try:
+            return str(uuid.UUID(event_id))
+        except ValueError:
+            return str(uuid.uuid5(uuid.NAMESPACE_OID, event_id))
+
+    @classmethod
+    def to_clickhouse_row(cls, event: DeveloperActivityEvent) -> dict[str, Any]:
         """Map a DeveloperActivityEvent into a row matching cognistream.activity_events."""
         details = dict(event.activity_details)
+        ch_uuid = cls.normalize_uuid(event.event_id)
+        if ch_uuid != event.event_id:
+            details.setdefault("raw_event_id", event.event_id)
+        details.setdefault("application", event.application)
+
+        ts_utc = (
+            event.timestamp.astimezone(timezone.utc)
+            if event.timestamp.tzinfo is not None
+            else event.timestamp.replace(tzinfo=timezone.utc)
+        )
+        raw_duration = details.get("duration_sec", 0)
+        duration_sec = (
+            raw_duration
+            if isinstance(raw_duration, int) and not isinstance(raw_duration, bool) and raw_duration >= 0
+            else 0
+        )
+
         return {
-            "event_id": event.event_id,
+            "event_id": ch_uuid,
             "developer_id": event.developer_id,
             "developer_name": str(details.get("developer_name", "")),
-            "timestamp": event.timestamp,
-            "duration_sec": int(details.get("duration_sec", 0)),
+            "timestamp": ts_utc,
+            "duration_sec": duration_sec,
             "source": event.source.value,
             "event_type": event.event_type,
             "category": str(details.get("category", "")),
@@ -152,6 +195,48 @@ class ClickHouseActivityRepository(ActivityRepository):
             "context_tag": str(details.get("context_tag", "")),
             "metadata": json.dumps(details),
         }
+
+    @staticmethod
+    def from_clickhouse_row(row: tuple[Any, ...] | dict[str, Any]) -> DeveloperActivityEvent:
+        """Deserialize a cognistream.activity_events row into DeveloperActivityEvent."""
+        if isinstance(row, dict):
+            data = row
+        else:
+            data = dict(zip(CLICKHOUSE_COLUMNS, row))
+
+        raw_metadata = data.get("metadata") or "{}"
+        try:
+            details = json.loads(raw_metadata) if isinstance(raw_metadata, str) else dict(raw_metadata)
+        except (TypeError, ValueError):
+            details = {}
+
+        if not isinstance(details, dict):
+            details = {}
+
+        if data.get("developer_name"):
+            details.setdefault("developer_name", str(data["developer_name"]))
+        if data.get("duration_sec") is not None:
+            details.setdefault("duration_sec", int(data["duration_sec"]))
+        if data.get("category"):
+            details.setdefault("category", str(data["category"]))
+        if data.get("is_interruption") is not None:
+            details.setdefault("is_interruption", bool(data["is_interruption"]))
+        if data.get("context_tag"):
+            details.setdefault("context_tag", str(data["context_tag"]))
+
+        source_str = str(data["source"])
+        event_id = str(details.get("raw_event_id") or data["event_id"])
+        application = str(details.get("application") or derive_application(source_str))
+
+        return DeveloperActivityEvent(
+            event_id=event_id,
+            developer_id=str(data["developer_id"]),
+            source=ActivitySource(source_str),
+            event_type=str(data["event_type"]),
+            timestamp=data["timestamp"],
+            application=application,
+            activity_details=details,
+        )
 
     def _require_client(self) -> Any:
         client = self._manager.connect()
@@ -163,17 +248,22 @@ class ClickHouseActivityRepository(ActivityRepository):
 
     def exists(self, event_id: str) -> bool:
         client = self._require_client()
-        result = client.query(
-            f"SELECT count() FROM {self._manager.qualified_table} WHERE event_id = %(event_id)s",
-            parameters={"event_id": event_id},
-        )
+        ch_uuid = self.normalize_uuid(event_id)
+        try:
+            result = client.query(
+                f"SELECT count() FROM {self._manager.qualified_table} WHERE event_id = %(event_id)s",
+                parameters={"event_id": ch_uuid},
+            )
+        except Exception as exc:
+            raise DatabaseConnectionError(f"ClickHouse existence check failed: {exc}") from exc
         rows = getattr(result, "result_rows", [])
         return bool(rows and rows[0][0] > 0)
 
     def insert_event(self, event: DeveloperActivityEvent) -> DeveloperActivityEvent:
         if self.exists(event.event_id):
             raise DuplicateActivityError(event.event_id)
-        return self.insert_batch([event])[0]
+        self.insert_batch([event])
+        return event
 
     def insert_batch(
         self,
@@ -181,12 +271,50 @@ class ClickHouseActivityRepository(ActivityRepository):
     ) -> list[DeveloperActivityEvent]:
         if not events:
             return []
+
         client = self._require_client()
-        rows = [self.to_clickhouse_row(event) for event in events]
-        columns = list(rows[0].keys())
-        data = [[row[col] for col in columns] for row in rows]
-        client.insert(self._manager.qualified_table, data, column_names=columns)
-        return list(events)
+        unique_events: list[DeveloperActivityEvent] = []
+        seen_uuids: set[str] = set()
+        for event in events:
+            ch_uuid = self.normalize_uuid(event.event_id)
+            if ch_uuid not in seen_uuids:
+                seen_uuids.add(ch_uuid)
+                unique_events.append(event)
+
+        try:
+            existing_result = client.query(
+                f"SELECT toString(event_id) FROM {self._manager.qualified_table} "
+                "WHERE event_id IN %(event_ids)s",
+                parameters={"event_ids": list(seen_uuids)},
+            )
+            existing_uuids = {
+                str(row[0]) for row in getattr(existing_result, "result_rows", [])
+            }
+        except Exception as exc:
+            raise DatabaseConnectionError(
+                f"ClickHouse batch duplicate check failed: {exc}"
+            ) from exc
+
+        to_insert = [
+            event
+            for event in unique_events
+            if self.normalize_uuid(event.event_id) not in existing_uuids
+        ]
+        if not to_insert:
+            return []
+
+        rows = [self.to_clickhouse_row(event) for event in to_insert]
+        data = [[row[col] for col in CLICKHOUSE_COLUMNS] for row in rows]
+        try:
+            client.insert(
+                self._manager.qualified_table,
+                data,
+                column_names=list(CLICKHOUSE_COLUMNS),
+            )
+        except Exception as exc:
+            raise DatabaseConnectionError(f"ClickHouse batch insert failed: {exc}") from exc
+
+        return to_insert
 
     def list_events(
         self,
@@ -195,9 +323,36 @@ class ClickHouseActivityRepository(ActivityRepository):
         source: ActivitySource | None = None,
         limit: int | None = None,
     ) -> list[DeveloperActivityEvent]:
-        raise NotImplementedError(
-            "ClickHouse query deserialization will be finalized with Nisha's analytics module."
+        client = self._require_client()
+        conditions: list[str] = []
+        parameters: dict[str, Any] = {}
+
+        if developer_id is not None:
+            conditions.append("developer_id = %(developer_id)s")
+            parameters["developer_id"] = developer_id
+        if source is not None:
+            conditions.append("source = %(source)s")
+            parameters["source"] = source.value
+
+        where_clause = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        limit_clause = ""
+        if limit is not None:
+            limit_clause = " LIMIT %(limit)s"
+            parameters["limit"] = int(limit)
+
+        columns_sql = ", ".join(CLICKHOUSE_COLUMNS)
+        query = (
+            f"SELECT {columns_sql} FROM {self._manager.qualified_table}"
+            f"{where_clause} ORDER BY timestamp DESC{limit_clause}"
         )
+
+        try:
+            result = client.query(query, parameters=parameters)
+        except Exception as exc:
+            raise DatabaseConnectionError(f"ClickHouse query failed: {exc}") from exc
+
+        rows = getattr(result, "result_rows", [])
+        return [self.from_clickhouse_row(row) for row in rows]
 
     def clear(self) -> None:
         raise NotImplementedError(

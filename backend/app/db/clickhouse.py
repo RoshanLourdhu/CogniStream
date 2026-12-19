@@ -63,6 +63,9 @@ class ClickHouseConnectionManager:
                 password=self._settings.clickhouse_password,
                 database=self._settings.clickhouse_database,
             )
+            ping_fn = getattr(self._client, "ping", None)
+            if callable(ping_fn):
+                ping_fn()
             logger.info(
                 "Connected to ClickHouse at %s:%s/%s",
                 self._settings.clickhouse_host,

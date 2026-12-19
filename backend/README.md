@@ -38,6 +38,7 @@ backend/
 ├── tests/
 │   ├── test_health.py
 │   ├── test_activities.py
+│   ├── test_clickhouse_persistence.py
 │   ├── test_repository_persistence.py
 │   └── test_simulator_integration.py
 ├── .env.example
@@ -245,5 +246,16 @@ Set optional environment variables in `backend/.env` (see `backend/.env.example`
 
 ### Current Limitations & Future Integration
 
-- Live ClickHouse persistence is **not yet active** (`CLICKHOUSE_ENABLED=false` by default).
-- `ClickHouseActivityRepository.list_events()` and `clickhouse-connect` driver installation remain pending until Nisha's ClickHouse connection module (`analytics/src/clickhouse_connection.py`) and query layer are finalized and tested against a running ClickHouse instance.
+- **In-Memory Default:** `CLICKHOUSE_ENABLED=false` is the default so local development and unit tests run without a database server. Set `CLICKHOUSE_ENABLED=true` in `backend/.env` to activate `ClickHouseActivityRepository`.
+- **ClickHouse Startup & Initialization (Docker):**
+  ```bash
+  docker run -d --name cognistream-clickhouse -p 8123:8123 -p 9000:9000 clickhouse/clickhouse-server:latest
+  ```
+  Initialize the database and table using Nisha's SQL scripts (`analytics/sql/01_create_database.sql` and `analytics/sql/02_create_tables.sql` on `nisha`):
+  - `CREATE DATABASE IF NOT EXISTS cognistream;`
+  - `CREATE TABLE IF NOT EXISTS cognistream.activity_events (...) ENGINE = MergeTree ...`
+- **Schema Compatibility Notes:**
+  - `cognistream.activity_events` defines `event_id UUID`; non-UUID `event_id` values are deterministically mapped via UUIDv5 with the original value preserved in `metadata.raw_event_id`.
+  - `cognistream.activity_events` does not define a separate `application` column, so `application` is stored inside `metadata.application` and restored on retrieval.
+  - Because `MergeTree` does not enforce relational `UNIQUE` constraints, `ClickHouseActivityRepository` performs explicit existence checks before single/batch inserts.
+- **Pending Integration:** `analytics/src/clickhouse_connection.py` on `origin/nisha` is not yet populated, and live ClickHouse server integration testing has not been executed locally.
