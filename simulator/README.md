@@ -1,4 +1,4 @@
-﻿# CogniStream Activity Simulator
+# CogniStream Activity Simulator
 
 Generates deterministic, validated JSON developer activity events across **VS Code ActivityWatch**, **GitHub**, **Slack**, and **Jira** for downstream Airflow ingestion and ClickHouse/Polars analytics.
 
@@ -44,11 +44,32 @@ All `GET` endpoints are read-only (in-memory via `build_dataset()`) and return d
 
 | Method & Path | Query Params | Response | Errors |
 | :--- | :--- | :--- | :--- |
-| `GET /health` | None | `{"status": "ok", "service": "cognistream-activity-simulator"}` | — |
-| `GET /events` | `days` (`1–30`, default `1`), `seed` (default `42`), optional `source` | `{"count": <int>, "events": [...]}` | `400` invalid `source`, `422` invalid `days` |
-| `GET /events/{source_name}` | `days` (`1–30`, default `1`), `seed` (default `42`) | `{"source": "<normalized>", "count": <int>, "events": [...]}` | `404` unknown source (`vscode` aliases `vscode_activitywatch`) |
+| `GET /health` | None | `{"status": "ok", "service": "cognistream-activity-simulator"}` | - |
+| `GET /events` | `days` (`1-30`, default `1`), `seed` (default `42`), optional `source` | `{"count": <int>, "events": [...]}` | `400` invalid `source`, `422` invalid `days` |
+| `GET /events/{source_name}` | `days` (`1-30`, default `1`), `seed` (default `42`) | `{"source": "<normalized>", "count": <int>, "events": [...]}` | `404` unknown source (`vscode` aliases `vscode_activitywatch`) |
 
-## Local Commands
+### Live Smoke Test (PowerShell)
+
+With `uvicorn` running on port `8001`, run this in a second terminal:
+
+~~~powershell
+Invoke-RestMethod "http://127.0.0.1:8001/health"
+$a = Invoke-RestMethod "http://127.0.0.1:8001/events?days=1&seed=42"
+$b = Invoke-RestMethod "http://127.0.0.1:8001/events?days=1&seed=42"
+"count=$($a.count) same_ids=$(($a.events.event_id -join ',') -eq ($b.events.event_id -join ','))"
+$v = Invoke-RestMethod "http://127.0.0.1:8001/events/vscode?days=1&seed=42"
+"vscode_source=$($v.source) count=$($v.count)"
+~~~
+
+Expected output: `status = ok`, `same_ids=True`, and `vscode_source=vscode_activitywatch`.
+
+## Local Setup & Commands
+
+Install runtime dependencies plus `httpx` (required by FastAPI's `TestClient` in `simulator/tests/test_mock_api.py`):
+
+~~~bash
+python -m pip install -r simulator/requirements.txt httpx
+~~~
 
 ~~~bash
 # Generate 5 days of reproducible sample data
@@ -57,12 +78,16 @@ python simulator/activity_simulator.py --days 5 --seed 42 --output simulator/dat
 # Validate schema, unique IDs, UTC timestamps, and source breakdown
 python simulator/validate_data.py simulator/data/sample_events.json
 
-# Run simulator and Mock API tests
+# Run simulator and Mock API unit tests
 python -m unittest discover -s simulator/tests -v
 ~~~
 
+## Continuous Integration
+
+GitHub Actions workflow `.github/workflows/simulator-ci.yml` runs automatically on pushes to `sam` or `main` (and pull requests targeting `main`) that touch `simulator/**` or the workflow file itself. It installs `simulator/requirements.txt` and `httpx` on Python 3.13, runs the unit test suite, and validates `simulator/data/sample_events.json`.
+
 ## Current Limitations & Pending Integration
 
-- **Contract alignment pending:** Field names, `category` values, and response envelopes must be verified against Roshan's simulator client and normalizer on `origin/roshan` before modifying `schema.py`.
+- **Contract alignment pending:** Field names, `category` values, and response envelopes must be verified against Roshan's backend files (`backend/app/services/simulator_client.py`, `backend/app/services/event_normalizer.py`, and `backend/tests/test_simulator_integration.py`) on `origin/roshan` before modifying `schema.py`.
 - **Event coverage:** Only 5 event types are currently simulated; `idle` is allowed by `VALID_CATEGORIES` but not yet emitted. Mid-session interruptions, PR/review lifecycle pairs, Jira blocker events, and planned vs. unplanned switch flags are planned after schema alignment.
-- **CI workflow pending:** Automated GitHub Actions workflow for tests and validation has not yet been added.
+- **CI run verification:** Confirm the latest workflow run status in the repository's GitHub **Actions** tab after each push.
