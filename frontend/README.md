@@ -1,16 +1,84 @@
-# React + Vite
+# CogniStream Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React + Vite analytics dashboard for **CogniStream** (*Developer Flow-State & Cognitive Load Analytics*).
 
-Currently, two official plugins are available:
+> **Sample Data Note:** When backend analytics endpoints are unavailable, the dashboard operates in **Sample Data Mode** with a deterministic 90-day preview dataset and clearly labels all charts and KPIs as `Sample Data`.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Tech Stack
 
-## React Compiler
+- **React 18** & **Vite**
+- **Tremor (`@tremor/react`)** for KPI cards, charts, tables, and badges
+- **Tailwind CSS** for responsive dark-theme layout and styling
+- **Lucide React** for icons
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Project Structure
 
-## Expanding the Oxlint configuration
+```text
+frontend/
+├── src/
+│   ├── App.jsx                          # Top-level view & date-range state
+│   ├── charts/                          # Tremor visualizations & tooltips
+│   │   ├── ChartTooltip.jsx
+│   │   ├── FlowTrendChart.jsx
+│   │   ├── GitHubActivityChart.jsx
+│   │   ├── InterruptionSourceChart.jsx
+│   │   ├── JiraActivityChart.jsx
+│   │   ├── SlackActivityChart.jsx
+│   │   └── VsCodeActivityChart.jsx
+│   ├── components/                      # Reusable UI building blocks
+│   │   ├── ActivityTimeline.jsx
+│   │   ├── ChartCard.jsx
+│   │   ├── IntegrationStatusCard.jsx
+│   │   ├── MetricCard.jsx
+│   │   ├── Navbar.jsx
+│   │   ├── Sidebar.jsx
+│   │   └── StatusState.jsx              # Loading, error, empty & notice states
+│   ├── hooks/
+│   │   └── useDashboardData.js
+│   ├── layouts/
+│   │   └── DashboardLayout.jsx
+│   ├── pages/
+│   │   ├── DashboardPage.jsx
+│   │   ├── DeveloperActivityPage.jsx
+│   │   └── SectionPlaceholderPage.jsx
+│   ├── services/
+│   │   ├── api.js
+│   │   └── sampleData.js
+│   └── utils/
+│       ├── dateFilters.js               # 7d / 30d / 90d window & delta helpers
+│       ├── formatters.js
+│       └── navigation.js
+├── package.json
+└── vite.config.js
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Setup & Scripts
+
+1. Install dependencies:
+
+   ```bash
+   cd frontend
+   npm ci
+   ```
+
+2. Start the development server:
+
+   ```bash
+   npm run dev
+   ```
+
+3. Build for production:
+
+   ```bash
+   npm run build
+   ```
+
+4. Run linter:
+
+   ```bash
+   npm run lint
+   ```
+
+## Environment Variables
+
+- `VITE_API_BASE_URL` (optional, default: `http://localhost:8000/api/v1`) — FastAPI backend base URL used for health probing and future analytics integration.
