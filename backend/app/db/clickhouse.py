@@ -80,6 +80,32 @@ class ClickHouseConnectionManager:
                 f"{self._settings.clickhouse_host}:{self._settings.clickhouse_port}: {exc}"
             ) from exc
 
+    def ping(self) -> bool:
+        """Verify ClickHouse connectivity using the managed client without writing data."""
+        if not self.enabled:
+            return False
+
+        client = self._client if self._client is not None else self.connect()
+        if client is None:
+            raise DatabaseConnectionError("ClickHouse client is not initialized.")
+
+        try:
+            ping_fn = getattr(client, "ping", None)
+            if callable(ping_fn):
+                result = ping_fn()
+                if result is False:
+                    raise DatabaseConnectionError("ClickHouse ping returned false.")
+                return True
+
+            command_fn = getattr(client, "command", None)
+            if callable(command_fn):
+                command_fn("SELECT 1")
+            return True
+        except DatabaseConnectionError:
+            raise
+        except Exception as exc:
+            raise DatabaseConnectionError("ClickHouse readiness ping failed.") from exc
+
     def close(self) -> None:
         """Close the ClickHouse client if one is open."""
         if self._client is not None:

@@ -90,8 +90,54 @@ Interactive API documentation is available at:
 
 ## API Endpoints
 
+### Liveness vs. Readiness
+
+- **Liveness (`GET /health`):** Reports whether the FastAPI process is running. It never fails merely because ClickHouse is unavailable.
+- **Readiness (`GET /health/ready`):** Reports whether the backend can serve requests using its configured persistence backend (`in_memory` or `clickhouse`).
+
 ### `GET /health`
-Returns application health status, service name, version, environment, and UTC timestamp.
+Returns application liveness status, service name, version, environment, and UTC timestamp.
+
+### `GET /health/ready`
+Checks persistence readiness without performing database writes or leaking credentials:
+
+- **When `CLICKHOUSE_ENABLED=false` (In-Memory Backend):** Returns HTTP `200` with `database.backend = "in_memory"` and does not attempt a ClickHouse connection.
+- **When `CLICKHOUSE_ENABLED=true` and ClickHouse is reachable:** Calls `ClickHouseConnectionManager.ping()` and returns HTTP `200`:
+
+```json
+{
+  "status": "ready",
+  "service": "CogniStream",
+  "version": "1.0.0",
+  "environment": "development",
+  "timestamp": "2026-12-20T06:30:00+00:00",
+  "database": {
+    "backend": "clickhouse",
+    "status": "connected",
+    "enabled": true,
+    "database": "cognistream",
+    "table": "activity_events"
+  }
+}
+```
+
+- **When `CLICKHOUSE_ENABLED=true` and ClickHouse is unavailable:** Returns HTTP `503 Service Unavailable`:
+
+```json
+{
+  "status": "not_ready",
+  "service": "CogniStream",
+  "version": "1.0.0",
+  "environment": "development",
+  "timestamp": "2026-12-20T06:30:00+00:00",
+  "database": {
+    "backend": "clickhouse",
+    "status": "unavailable",
+    "enabled": true,
+    "detail": "ClickHouse database is unavailable."
+  }
+}
+```
 
 ### `POST /api/v1/activities`
 Validates and ingests a developer activity event into the current application session.
