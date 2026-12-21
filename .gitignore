@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+.venv/
+simulator/data/*.json
+!simulator/data/sample_events.json
