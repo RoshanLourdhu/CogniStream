@@ -61,3 +61,110 @@ def process_activity_events(df: pl.DataFrame) -> pl.DataFrame:
     )
 
     return df
+
+
+def identify_coding_sessions(df: pl.DataFrame) -> pl.DataFrame:
+    """Identify uninterrupted coding sessions for each developer."""
+
+    df = df.sort(["developer_id", "timestamp"])
+
+    # Identify coding events without interruptions
+    df = df.with_columns(
+        (
+            (pl.col("event_type") == "coding")
+            & (~pl.col("is_interruption").fill_null(False))
+        ).alias("is_coding")
+    )
+
+    # Get previous event information
+    df = df.with_columns(
+        pl.col("timestamp")
+        .shift(1)
+        .over("developer_id")
+        .alias("previous_timestamp"),
+
+        pl.col("is_coding")
+        .shift(1)
+        .over("developer_id")
+        .alias("previous_is_coding"),
+    )
+
+    # Start a new session after interruption or gap over 5 minutes
+    df = df.with_columns(
+        (
+            pl.col("is_coding")
+            & (
+                pl.col("previous_timestamp").is_null()
+                | (~pl.col("previous_is_coding").fill_null(False))
+                | (
+                    (pl.col("timestamp") - pl.col("previous_timestamp"))
+                    .dt.total_seconds() > 300
+                )
+            )
+        ).alias("session_start_flag")
+    )
+
+    # Generate session numbers per developer
+    df = df.with_columns(
+        pl.col("session_start_flag")
+        .cast(pl.Int64)
+        .cum_sum()
+        .over("developer_id")
+        .alias("session_number")
+    )
+
+    # Generate session IDs
+    df = df.with_columns(
+        pl.when(pl.col("is_coding"))
+        .then(
+            pl.concat_str(
+                [
+                    pl.col("developer_id"),
+                    pl.lit("_"),
+                    pl.col("session_number").cast(pl.String),
+                ]
+            )
+        )
+        .otherwise(None)
+        .alias("session_id")
+    )
+
+    # Calculate session start time
+    df = df.with_columns(
+        pl.when(pl.col("is_coding"))
+        .then(pl.col("timestamp").min().over("session_id"))
+        .otherwise(None)
+        .alias("session_start")
+    )
+
+    # Calculate session end time
+    df = df.with_columns(
+        pl.when(pl.col("is_coding"))
+        .then(
+            (
+                pl.col("timestamp")
+                + pl.duration(
+                    seconds=pl.col("duration_sec").cast(pl.Int64)
+                )
+            ).max().over("session_id")
+        )
+        .otherwise(None)
+        .alias("session_end")
+    )
+
+    # Calculate session duration in seconds
+    df = df.with_columns(
+        (
+            pl.col("session_end") - pl.col("session_start")
+        ).dt.total_seconds().alias("session_duration_sec"),
+
+        pl.col("is_coding").alias("is_uninterrupted"),
+    )
+
+    # Remove temporary columns
+    return df.drop([
+        "previous_timestamp",
+        "previous_is_coding",
+        "session_start_flag",
+        "session_number",
+    ])
