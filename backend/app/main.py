@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.routes.activities import router as activities_router
+from app.api.routes.analytics import router as analytics_router
 from app.api.routes.health import router as health_router
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
@@ -33,6 +34,7 @@ def create_application() -> FastAPI:
     register_exception_handlers(application)
     application.include_router(health_router)
     application.include_router(activities_router, prefix=settings.api_v1_prefix)
+    application.include_router(analytics_router, prefix=settings.api_v1_prefix)
     return application
 
 

@@ -1,0 +1,137 @@
+"""FastAPI routes for CogniStream developer productivity analytics."""
+
+from datetime import datetime
+
+from fastapi import APIRouter, Query, status
+
+from app.models.activity import ActivitySource, ErrorResponse
+from app.models.analytics import (
+    ActivitySummaryResponse,
+    ContextSwitchingAnalyticsResponse,
+    DeveloperActivityAnalyticsResponse,
+    FocusAnalyticsResponse,
+    InterruptionAnalyticsResponse,
+)
+from app.services.analytics_service import analytics_service
+
+router = APIRouter(prefix="/analytics", tags=["Analytics"])
+
+
+@router.get(
+    "/summary",
+    response_model=ActivitySummaryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get overall activity summary",
+    responses={
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+    },
+)
+def get_activity_summary(
+    developer_id: str | None = Query(default=None, description="Filter by developer ID."),
+    source: ActivitySource | None = Query(default=None, description="Filter by source."),
+    start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
+    end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
+) -> ActivitySummaryResponse:
+    """Return descriptive activity statistics across stored events."""
+    return analytics_service.get_summary(
+        developer_id=developer_id,
+        source=source,
+        start_date=start_date,
+        end_date=end_date,
+    )
+
+
+@router.get(
+    "/developer/{developer_id}",
+    response_model=DeveloperActivityAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get analytics for a specific developer",
+    responses={
+        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+    },
+)
+def get_developer_analytics(
+    developer_id: str,
+    source: ActivitySource | None = Query(default=None, description="Filter by source."),
+    start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
+    end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
+    limit: int = Query(default=100, ge=1, le=1000, description="Max timeline entries."),
+) -> DeveloperActivityAnalyticsResponse:
+    """Return activity distribution, daily aggregates, and timeline for a developer."""
+    return analytics_service.get_developer_analytics(
+        developer_id,
+        source=source,
+        start_date=start_date,
+        end_date=end_date,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/focus",
+    response_model=FocusAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get focus and deep-work analytics",
+    responses={
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+    },
+)
+def get_focus_analytics(
+    developer_id: str | None = Query(default=None, description="Filter by developer ID."),
+    start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
+    end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
+) -> FocusAnalyticsResponse:
+    """Return focus duration and ratio metrics supported by current telemetry."""
+    return analytics_service.get_focus_analytics(
+        developer_id=developer_id,
+        start_date=start_date,
+        end_date=end_date,
+    )
+
+
+@router.get(
+    "/context-switching",
+    response_model=ContextSwitchingAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get context-switching analytics",
+    responses={
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+    },
+)
+def get_context_switching_analytics(
+    developer_id: str | None = Query(default=None, description="Filter by developer ID."),
+    start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
+    end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
+) -> ContextSwitchingAnalyticsResponse:
+    """Return observed source and context-tag transition metrics."""
+    return analytics_service.get_context_switching_analytics(
+        developer_id=developer_id,
+        start_date=start_date,
+        end_date=end_date,
+    )
+
+
+@router.get(
+    "/interruptions",
+    response_model=InterruptionAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get interruption analytics",
+    responses={
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+    },
+)
+def get_interruption_analytics(
+    developer_id: str | None = Query(default=None, description="Filter by developer ID."),
+    source: ActivitySource | None = Query(default=None, description="Filter by source."),
+    start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
+    end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
+) -> InterruptionAnalyticsResponse:
+    """Return interruption counts, source distribution, and daily trend."""
+    return analytics_service.get_interruption_analytics(
+        developer_id=developer_id,
+        source=source,
+        start_date=start_date,
+        end_date=end_date,
+    )

@@ -16,7 +16,8 @@ backend/
 │   │   └── routes/
 │   │       ├── __init__.py
 │   │       ├── health.py        # GET /health endpoint
-│   │       └── activities.py    # POST & GET /api/v1/activities endpoints
+│   │       ├── activities.py    # POST & GET /api/v1/activities endpoints
+│   │       └── analytics.py     # GET /api/v1/analytics/* endpoints
 │   ├── core/
 │   │   ├── __init__.py
 │   │   ├── config.py            # Environment-backed application settings
@@ -26,18 +27,21 @@ backend/
 │   │   └── clickhouse.py        # Lazy ClickHouse connection lifecycle manager
 │   ├── models/
 │   │   ├── __init__.py
-│   │   └── activity.py          # Pydantic schemas & validation rules
+│   │   ├── activity.py          # Pydantic schemas & validation rules
+│   │   └── analytics.py         # Analytics API response schemas
 │   ├── repositories/
 │   │   ├── __init__.py
 │   │   └── activity_repository.py  # Persistence abstraction & adapters
 │   └── services/
 │       ├── __init__.py
 │       ├── activity_service.py    # Repository-backed activity & batch service
+│       ├── analytics_service.py   # Descriptive & flow/interruption analytics
 │       ├── event_normalizer.py    # Adapter from simulator schema to API schema
 │       └── simulator_client.py    # HTTP client for Sam's Activity Simulator API
 ├── tests/
 │   ├── test_health.py
 │   ├── test_activities.py
+│   ├── test_analytics_api.py
 │   ├── test_clickhouse_persistence.py
 │   ├── test_repository_persistence.py
 │   └── test_simulator_integration.py
@@ -305,3 +309,23 @@ Set optional environment variables in `backend/.env` (see `backend/.env.example`
   - `cognistream.activity_events` does not define a separate `application` column, so `application` is stored inside `metadata.application` and restored on retrieval.
   - Because `MergeTree` does not enforce relational `UNIQUE` constraints, `ClickHouseActivityRepository` performs explicit existence checks before single/batch inserts.
 - **Pending Integration:** `analytics/src/clickhouse_connection.py` on `origin/nisha` is not yet populated, and live ClickHouse server integration testing has not been executed locally.
+
+## Developer Analytics API (`/api/v1/analytics`)
+
+Analytics endpoints compute real descriptive metrics directly from `ActivityRepository` (`InMemoryActivityRepository` or `ClickHouseActivityRepository`) without fabricating unavailable formulas.
+
+### Endpoints & Query Parameters
+
+| Endpoint | Query Parameters | Description |
+|---|---|---|
+| `GET /api/v1/analytics/summary` | `developer_id`, `source`, `start_date`, `end_date` | Total events, active developers, source/type/category counts, total duration, observation period |
+| `GET /api/v1/analytics/developer/{developer_id}` | `source`, `start_date`, `end_date`, `limit` | Developer-specific distributions, daily aggregates, and chronological timeline (`404` if no events) |
+| `GET /api/v1/analytics/focus` | `developer_id`, `start_date`, `end_date` | Deep-work duration (`category == "deep_work"` or `active_coding`/`coding`), average focus session duration, `focus_ratio` |
+| `GET /api/v1/analytics/context-switching` | `developer_id`, `start_date`, `end_date` | Observed chronological `source` and `context_tag` transitions per developer and `context_switch_rate` |
+| `GET /api/v1/analytics/interruptions` | `developer_id`, `source`, `start_date`, `end_date` | Interruption count, `interruption_percentage` (`count * 100 / total`), duration, source breakdown, daily trend |
+
+### Implemented vs. Planned Metrics
+
+- **Implemented:** Event counts, durations, distributions, `focus_ratio`, `observed_source_switches`, `observed_context_tag_switches`, `interruption_percentage`, and daily trends.
+- **Pending Nisha's Polars Analytics Module:** `focus_fragmentation_index`, `flow_state_stability_estimate`, `task_resumption_latency`, and `unplanned_switching_ratio` (explicitly listed in `pending_metrics` on `/focus` and `/context-switching`).
+- **Frontend Integration:** Navya's dashboard (`origin/navya`) currently probes `/health` and uses `Sample Data Mode`; it can now be connected to `/api/v1/analytics/*` once live data is populated.
