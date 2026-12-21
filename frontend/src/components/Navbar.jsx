@@ -8,6 +8,7 @@ import { DATE_RANGE_OPTIONS } from '../utils/dateFilters';
 export default function Navbar({
   activeTabLabel,
   range,
+  dateWindowLabel,
   onRangeChange,
   onToggleSidebar,
   connectedToBackend,
@@ -33,6 +34,12 @@ export default function Navbar({
           </div>
           <p className="text-xs text-slate-400">
             Developer Flow-State &amp; Cognitive Load Analytics
+            {dateWindowLabel ? (
+              <span className="hidden md:inline text-slate-500">
+                {' '}
+                · {dateWindowLabel}
+              </span>
+            ) : null}
           </p>
         </div>
       </div>

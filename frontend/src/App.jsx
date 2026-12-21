@@ -51,6 +51,7 @@ export default function App() {
       activeTab={activeTab}
       onSelectTab={setActiveTab}
       range={range}
+      dateWindowLabel={data?.dateWindowLabel}
       onRangeChange={setRange}
       connectedToBackend={Boolean(data?.connectedToBackend)}
       isSampleData={data?.isSampleData ?? true}

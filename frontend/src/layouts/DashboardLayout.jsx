@@ -10,6 +10,7 @@ export default function DashboardLayout({
   activeTab,
   onSelectTab,
   range,
+  dateWindowLabel,
   onRangeChange,
   connectedToBackend,
   isSampleData = true,
@@ -31,6 +32,7 @@ export default function DashboardLayout({
         <Navbar
           activeTabLabel={activeItem.label}
           range={range}
+          dateWindowLabel={dateWindowLabel}
           onRangeChange={onRangeChange}
           onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
           connectedToBackend={connectedToBackend}
