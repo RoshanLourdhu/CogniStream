@@ -4,13 +4,20 @@ import polars as pl
 def process_activity_events(df: pl.DataFrame) -> pl.DataFrame:
     """Classify developer events and process timestamps."""
 
-    # Normalize event text fields
+    # Normalize text fields
     df = df.with_columns(
-        pl.col("event_type").cast(pl.String).str.strip_chars().str.to_lowercase(),
-        pl.col("category").cast(pl.String).str.strip_chars().str.to_lowercase(),
+        pl.col("event_type")
+        .cast(pl.String)
+        .str.strip_chars()
+        .str.to_lowercase(),
+
+        pl.col("category")
+        .cast(pl.String)
+        .str.strip_chars()
+        .str.to_lowercase(),
     )
 
-    # Convert interruption flag
+    # Convert interruption flag to Boolean
     if df.schema["is_interruption"] == pl.String:
         df = df.with_columns(
             pl.col("is_interruption")
@@ -152,7 +159,7 @@ def identify_coding_sessions(df: pl.DataFrame) -> pl.DataFrame:
         .alias("session_end")
     )
 
-    # Calculate session duration in seconds
+    # Calculate session duration
     df = df.with_columns(
         (
             pl.col("session_end") - pl.col("session_start")
@@ -161,10 +168,82 @@ def identify_coding_sessions(df: pl.DataFrame) -> pl.DataFrame:
         pl.col("is_coding").alias("is_uninterrupted"),
     )
 
-    # Remove temporary columns
     return df.drop([
         "previous_timestamp",
         "previous_is_coding",
         "session_start_flag",
         "session_number",
+    ])
+
+
+def calculate_context_switching_metrics(
+    df: pl.DataFrame,
+) -> pl.DataFrame:
+    """Calculate context switching frequency and interruption metrics."""
+
+    df = df.sort(["developer_id", "timestamp"])
+
+    # Identify previous category for each developer
+    df = df.with_columns(
+        pl.col("category")
+        .shift(1)
+        .over("developer_id")
+        .alias("previous_category")
+    )
+
+    # Identify context switches
+    df = df.with_columns(
+        (
+            pl.col("category") != pl.col("previous_category")
+        )
+        .fill_null(False)
+        .alias("is_context_switch")
+    )
+
+    # Calculate developer-level metrics
+    metrics = df.group_by("developer_id").agg(
+        pl.len().alias("total_events"),
+
+        pl.col("is_context_switch")
+        .sum()
+        .alias("context_switch_count"),
+
+        pl.col("is_interruption")
+        .fill_null(False)
+        .sum()
+        .alias("interruption_count"),
+
+        pl.col("timestamp").min().alias("first_event"),
+
+        pl.col("timestamp").max().alias("last_event"),
+    )
+
+    # Calculate tracking duration and interruption rate
+    metrics = metrics.with_columns(
+        (
+            pl.col("last_event") - pl.col("first_event")
+        ).dt.total_seconds().alias("tracking_duration_sec"),
+
+        (
+            pl.col("interruption_count")
+            / pl.col("total_events")
+            * 100
+        ).alias("interruption_rate_percent"),
+    )
+
+    # Calculate context switches per hour
+    metrics = metrics.with_columns(
+        pl.when(pl.col("tracking_duration_sec") > 0)
+        .then(
+            pl.col("context_switch_count")
+            / (pl.col("tracking_duration_sec") / 3600)
+        )
+        .otherwise(0.0)
+        .alias("context_switches_per_hour")
+    )
+
+    return metrics.drop([
+        "first_event",
+        "last_event",
+        "tracking_duration_sec",
     ])
