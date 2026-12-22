@@ -251,3 +251,101 @@ def test_analytics_service_works_with_clickhouse_repository() -> None:
     assert summary.total_events == 1
     assert summary.storage_mode == "clickhouse"
     assert summary.total_duration_minutes == 10.0
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/api/v1/analytics/summary",
+        "/api/v1/analytics/developer/DEV-01",
+        "/api/v1/analytics/focus",
+        "/api/v1/analytics/context-switching",
+        "/api/v1/analytics/interruptions",
+    ],
+)
+def test_analytics_rejects_inverted_date_range(endpoint: str) -> None:
+    """All analytics endpoints should reject start_date > end_date with 422."""
+    resp = client.get(
+        endpoint,
+        params={
+            "start_date": "2026-12-22T00:00:00Z",
+            "end_date": "2026-12-20T00:00:00Z",
+        },
+    )
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "INVALID_DATE_RANGE"
+
+
+def test_analytics_deduplicates_events_and_handles_missing_or_invalid_metadata() -> None:
+    """AnalyticsService should deduplicate event_ids and tolerate invalid durations."""
+    dup_event = DeveloperActivityEvent(
+        event_id="evt-dup",
+        developer_id="DEV-01",
+        source=ActivitySource.VSCODE,
+        event_type="active_coding",
+        timestamp=datetime(2026, 12, 22, 9, 0, 0, tzinfo=timezone.utc),
+        application="VS Code",
+        activity_details={"duration_sec": 600, "category": "deep_work", "is_interruption": False},
+    )
+    bad_duration_event = DeveloperActivityEvent(
+        event_id="evt-bad-dur",
+        developer_id="DEV-01",
+        source=ActivitySource.VSCODE,
+        event_type="active_coding",
+        timestamp=datetime(2026, 12, 22, 9, 15, 0, tzinfo=timezone.utc),
+        application="VS Code",
+        activity_details={"duration_sec": -50, "is_interruption": True},
+    )
+
+    class _DupRepo:
+        storage_mode = "mock"
+
+        def list_events(self, **_kwargs: object) -> list[DeveloperActivityEvent]:
+            return [dup_event, dup_event, bad_duration_event]
+
+    service = AnalyticsService(repository=_DupRepo())  # type: ignore[arg-type]
+    summary = service.get_summary()
+    assert summary.total_events == 2
+    assert summary.total_duration_sec == 600
+
+    focus = service.get_focus_analytics()
+    # bad_duration_event has is_interruption=True, so only evt-dup counts as focus
+    assert focus.focus_event_count == 1
+    assert focus.deep_work_duration_sec == 600
+
+
+def test_clickhouse_repository_passes_date_filters_to_sql() -> None:
+    """ClickHouseActivityRepository.list_events should include start_date and end_date in SQL."""
+
+    class _QueryResult:
+        def __init__(self) -> None:
+            self.result_rows: list[object] = []
+
+    class _CaptureClient:
+        def __init__(self) -> None:
+            self.last_query = ""
+            self.last_params: dict[str, object] = {}
+
+        def query(self, query_str: str, parameters: dict[str, object] | None = None):
+            self.last_query = query_str
+            self.last_params = parameters or {}
+            return _QueryResult()
+
+    class _CaptureManager(ClickHouseConnectionManager):
+        def __init__(self, fc: _CaptureClient) -> None:
+            super().__init__(Settings(clickhouse_enabled=True))
+            self._fc = fc
+
+        def connect(self):
+            return self._fc
+
+    capture = _CaptureClient()
+    ch_repo = ClickHouseActivityRepository(_CaptureManager(capture))
+    start = datetime(2026, 12, 20, 0, 0, 0, tzinfo=timezone.utc)
+    end = datetime(2026, 12, 22, 0, 0, 0, tzinfo=timezone.utc)
+
+    ch_repo.list_events(developer_id="DEV-01", start_date=start, end_date=end, limit=10)
+    assert "timestamp >= %(start_date)s" in capture.last_query
+    assert "timestamp <= %(end_date)s" in capture.last_query
+    assert capture.last_params["developer_id"] == "DEV-01"
+    assert capture.last_params["limit"] == 10

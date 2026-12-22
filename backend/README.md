@@ -324,8 +324,10 @@ Analytics endpoints compute real descriptive metrics directly from `ActivityRepo
 | `GET /api/v1/analytics/context-switching` | `developer_id`, `start_date`, `end_date` | Observed chronological `source` and `context_tag` transitions per developer and `context_switch_rate` |
 | `GET /api/v1/analytics/interruptions` | `developer_id`, `source`, `start_date`, `end_date` | Interruption count, `interruption_percentage` (`count * 100 / total`), duration, source breakdown, daily trend |
 
-### Implemented vs. Planned Metrics
+### Implemented vs. Planned Metrics & Date Filtering
 
+- **Date Filtering (`start_date`, `end_date`):** Accepted as ISO-8601 timestamps across all `/api/v1/analytics/*` endpoints, normalized to UTC, and pushed down to `ActivityRepository.list_events()`. Inverted ranges (`start_date > end_date`) return `422 Unprocessable Entity` with error code `INVALID_DATE_RANGE`.
+- **Deduplication & Duration Safety:** `AnalyticsService` deduplicates events by `event_id` before aggregating and ignores invalid/negative durations or interrupted events during focus calculations.
 - **Implemented:** Event counts, durations, distributions, `focus_ratio`, `observed_source_switches`, `observed_context_tag_switches`, `interruption_percentage`, and daily trends.
 - **Pending Nisha's Polars Analytics Module:** `focus_fragmentation_index`, `flow_state_stability_estimate`, `task_resumption_latency`, and `unplanned_switching_ratio` (explicitly listed in `pending_metrics` on `/focus` and `/context-switching`).
 - **Frontend Integration:** Navya's dashboard (`origin/navya`) currently probes `/health` and uses `Sample Data Mode`; it can now be connected to `/api/v1/analytics/*` once live data is populated.

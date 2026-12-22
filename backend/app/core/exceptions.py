@@ -28,6 +28,17 @@ class ActivityServiceError(Exception):
     """Raised when an unexpected service-layer error occurs."""
 
 
+class InvalidDateRangeError(ValueError):
+    """Raised when start_date is later than end_date."""
+
+    def __init__(self, start_date: str, end_date: str) -> None:
+        self.start_date = start_date
+        self.end_date = end_date
+        super().__init__(
+            f"start_date ({start_date}) must not be later than end_date ({end_date})."
+        )
+
+
 def build_error_payload(
     code: str,
     message: str,
@@ -57,6 +68,23 @@ def register_exception_handlers(app: FastAPI) -> None:
                 code="DUPLICATE_EVENT",
                 message=str(exc),
                 details={"event_id": exc.event_id},
+            ),
+        )
+
+    @app.exception_handler(InvalidDateRangeError)
+    async def invalid_date_range_handler(
+        _request: Request,
+        exc: InvalidDateRangeError,
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content=build_error_payload(
+                code="INVALID_DATE_RANGE",
+                message=str(exc),
+                details={
+                    "start_date": exc.start_date,
+                    "end_date": exc.end_date,
+                },
             ),
         )
 

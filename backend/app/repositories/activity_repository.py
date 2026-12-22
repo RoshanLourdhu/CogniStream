@@ -1,7 +1,7 @@
 """Persistence abstraction and repository adapters for developer activity events."""
 
 from abc import ABC, abstractmethod
-from datetime import timezone
+from datetime import datetime, timezone
 import json
 from typing import Any
 import uuid
@@ -57,6 +57,8 @@ class ActivityRepository(ABC):
         *,
         developer_id: str | None = None,
         source: ActivitySource | None = None,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
         limit: int | None = None,
     ) -> list[DeveloperActivityEvent]:
         """Retrieve stored activity events with optional filtering."""
@@ -115,6 +117,8 @@ class InMemoryActivityRepository(ActivityRepository):
         *,
         developer_id: str | None = None,
         source: ActivitySource | None = None,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
         limit: int | None = None,
     ) -> list[DeveloperActivityEvent]:
         results = self._activities
@@ -122,6 +126,38 @@ class InMemoryActivityRepository(ActivityRepository):
             results = [item for item in results if item.developer_id == developer_id]
         if source is not None:
             results = [item for item in results if item.source == source]
+        if start_date is not None:
+            start_utc = (
+                start_date.astimezone(timezone.utc)
+                if start_date.tzinfo is not None
+                else start_date.replace(tzinfo=timezone.utc)
+            )
+            results = [
+                item
+                for item in results
+                if (
+                    item.timestamp.astimezone(timezone.utc)
+                    if item.timestamp.tzinfo is not None
+                    else item.timestamp.replace(tzinfo=timezone.utc)
+                )
+                >= start_utc
+            ]
+        if end_date is not None:
+            end_utc = (
+                end_date.astimezone(timezone.utc)
+                if end_date.tzinfo is not None
+                else end_date.replace(tzinfo=timezone.utc)
+            )
+            results = [
+                item
+                for item in results
+                if (
+                    item.timestamp.astimezone(timezone.utc)
+                    if item.timestamp.tzinfo is not None
+                    else item.timestamp.replace(tzinfo=timezone.utc)
+                )
+                <= end_utc
+            ]
         if limit is not None:
             results = results[:limit]
         return list(results)
@@ -321,6 +357,8 @@ class ClickHouseActivityRepository(ActivityRepository):
         *,
         developer_id: str | None = None,
         source: ActivitySource | None = None,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
         limit: int | None = None,
     ) -> list[DeveloperActivityEvent]:
         client = self._require_client()
@@ -333,6 +371,20 @@ class ClickHouseActivityRepository(ActivityRepository):
         if source is not None:
             conditions.append("source = %(source)s")
             parameters["source"] = source.value
+        if start_date is not None:
+            conditions.append("timestamp >= %(start_date)s")
+            parameters["start_date"] = (
+                start_date.astimezone(timezone.utc)
+                if start_date.tzinfo is not None
+                else start_date.replace(tzinfo=timezone.utc)
+            )
+        if end_date is not None:
+            conditions.append("timestamp <= %(end_date)s")
+            parameters["end_date"] = (
+                end_date.astimezone(timezone.utc)
+                if end_date.tzinfo is not None
+                else end_date.replace(tzinfo=timezone.utc)
+            )
 
         where_clause = f" WHERE {' AND '.join(conditions)}" if conditions else ""
         limit_clause = ""

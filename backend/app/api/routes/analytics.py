@@ -23,6 +23,7 @@ router = APIRouter(prefix="/analytics", tags=["Analytics"])
     status_code=status.HTTP_200_OK,
     summary="Get overall activity summary",
     responses={
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
         status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
     },
 )
@@ -75,6 +76,7 @@ def get_developer_analytics(
     status_code=status.HTTP_200_OK,
     summary="Get focus and deep-work analytics",
     responses={
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
         status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
     },
 )
@@ -97,6 +99,7 @@ def get_focus_analytics(
     status_code=status.HTTP_200_OK,
     summary="Get context-switching analytics",
     responses={
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
         status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
     },
 )
@@ -119,6 +122,7 @@ def get_context_switching_analytics(
     status_code=status.HTTP_200_OK,
     summary="Get interruption analytics",
     responses={
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
         status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
     },
 )

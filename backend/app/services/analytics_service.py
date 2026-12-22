@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 
+from app.core.exceptions import InvalidDateRangeError
 from app.models.activity import ActivitySource, DeveloperActivityEvent
 from app.models.analytics import (
     ActivitySummaryResponse,
@@ -42,12 +43,39 @@ def _extract_is_interruption(event: DeveloperActivityEvent) -> bool | None:
 
 
 def _is_focus_event(event: DeveloperActivityEvent) -> bool:
+    if _extract_is_interruption(event) is True:
+        return False
     category = str(event.activity_details.get("category", "")).strip().lower()
     if category == "deep_work":
         return True
     if event.event_type.strip().lower() in {"active_coding", "coding"}:
         return True
     return False
+
+
+def validate_date_range(
+    start_date: datetime | None,
+    end_date: datetime | None,
+) -> tuple[datetime | None, datetime | None]:
+    """Normalize optional bounds to UTC and reject inverted date ranges."""
+    start_utc = _ensure_utc(start_date) if start_date is not None else None
+    end_utc = _ensure_utc(end_date) if end_date is not None else None
+    if start_utc is not None and end_utc is not None and start_utc > end_utc:
+        raise InvalidDateRangeError(start_utc.isoformat(), end_utc.isoformat())
+    return start_utc, end_utc
+
+
+def deduplicate_events(
+    events: list[DeveloperActivityEvent],
+) -> list[DeveloperActivityEvent]:
+    """Preserve chronological order while deduplicating by event_id."""
+    unique: list[DeveloperActivityEvent] = []
+    seen_ids: set[str] = set()
+    for event in events:
+        if event.event_id not in seen_ids:
+            seen_ids.add(event.event_id)
+            unique.append(event)
+    return unique
 
 
 class AnalyticsService:
@@ -69,20 +97,17 @@ class AnalyticsService:
         end_date: datetime | None = None,
         limit: int | None = None,
     ) -> list[DeveloperActivityEvent]:
+        start_utc, end_utc = validate_date_range(start_date, end_date)
         events = self.repository.list_events(
             developer_id=developer_id,
             source=source,
+            start_date=start_utc,
+            end_date=end_utc,
             limit=None,
         )
 
-        if start_date is not None:
-            start_utc = _ensure_utc(start_date)
-            events = [e for e in events if _ensure_utc(e.timestamp) >= start_utc]
-        if end_date is not None:
-            end_utc = _ensure_utc(end_date)
-            events = [e for e in events if _ensure_utc(e.timestamp) <= end_utc]
-
         events.sort(key=lambda e: _ensure_utc(e.timestamp))
+        events = deduplicate_events(events)
         if limit is not None:
             events = events[:limit]
         return events
