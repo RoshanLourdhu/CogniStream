@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { AreaChart } from '@tremor/react';
 import { Activity } from 'lucide-react';
 import ChartCard from '../components/ChartCard';
@@ -8,6 +9,9 @@ const COLOR_MAP = {
   'Focus Duration (hrs)': 'bg-indigo-400',
   'Cognitive Load': 'bg-amber-400',
 };
+
+const CATEGORIES = ['Focus Duration (hrs)', 'Cognitive Load'];
+const COLORS = ['indigo', 'amber'];
 
 function FlowTrendTooltip(props) {
   return (
@@ -26,7 +30,7 @@ function FlowTrendTooltip(props) {
 /**
  * Trend chart displaying daily Focus Duration (hrs) and Cognitive Load index.
  */
-export default function FlowTrendChart({
+function FlowTrendChart({
   data = [],
   rangeLabel = 'Last 7 Days',
   isSampleData = true,
@@ -45,13 +49,13 @@ export default function FlowTrendChart({
       emptyMessage={`No daily focus or cognitive load records are available for ${rangeLabel}.`}
     >
       <AreaChart
-        className="h-64 w-full sm:h-72"
+        className="h-56 w-full sm:h-72 lg:h-80"
         data={data}
         index="date"
-        categories={['Focus Duration (hrs)', 'Cognitive Load']}
-        colors={['indigo', 'amber']}
+        categories={CATEGORIES}
+        colors={COLORS}
         customTooltip={FlowTrendTooltip}
-        yAxisWidth={46}
+        yAxisWidth={44}
         showLegend
         showGridLines
         showAnimation={false}
@@ -59,3 +63,5 @@ export default function FlowTrendChart({
     </ChartCard>
   );
 }
+
+export default memo(FlowTrendChart);

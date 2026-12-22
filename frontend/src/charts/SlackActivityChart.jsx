@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import { BarChart } from '@tremor/react';
 import { MessageSquare } from 'lucide-react';
 import ChartCard from '../components/ChartCard';
@@ -9,6 +10,9 @@ const COLOR_MAP = {
   'Thread Replies': 'bg-violet-400',
   Interruptions: 'bg-rose-400',
 };
+
+const CATEGORIES = ['Messages', 'Thread Replies', 'Interruptions'];
+const COLORS = ['sky', 'violet', 'rose'];
 
 function SlackTooltip(props) {
   return (
@@ -24,13 +28,26 @@ function SlackTooltip(props) {
  * Slack communication patterns and notification interruptions.
  * Explicitly avoids equating message volume with engineering productivity.
  */
-export default function SlackActivityChart({
+function SlackActivityChart({
   data = [],
   summary = { messages: 0, threads: 0, interruptions: 0 },
   rangeLabel = 'Last 7 Days',
   isSampleData = true,
 }) {
   const hasData = Array.isArray(data) && data.length > 0;
+
+  const summaryItems = useMemo(
+    () => [
+      { label: 'Messages', value: formatCount(summary.messages) },
+      { label: 'Threads', value: formatCount(summary.threads) },
+      {
+        label: 'Interruptions',
+        value: formatCount(summary.interruptions),
+        valueClass: 'text-rose-300',
+      },
+    ],
+    [summary.messages, summary.threads, summary.interruptions],
+  );
 
   return (
     <ChartCard
@@ -42,24 +59,16 @@ export default function SlackActivityChart({
       hasData={hasData}
       emptyTitle="No Slack Activity"
       emptyMessage={`No Slack communication events recorded for ${rangeLabel}.`}
-      summaryItems={[
-        { label: 'Messages', value: formatCount(summary.messages) },
-        { label: 'Threads', value: formatCount(summary.threads) },
-        {
-          label: 'Interruptions',
-          value: formatCount(summary.interruptions),
-          valueClass: 'text-rose-300',
-        },
-      ]}
+      summaryItems={summaryItems}
     >
       <BarChart
-        className="h-64 w-full sm:h-72"
+        className="h-56 w-full sm:h-72 lg:h-80"
         data={data}
         index="date"
-        categories={['Messages', 'Thread Replies', 'Interruptions']}
-        colors={['sky', 'violet', 'rose']}
+        categories={CATEGORIES}
+        colors={COLORS}
         customTooltip={SlackTooltip}
-        yAxisWidth={40}
+        yAxisWidth={44}
         showLegend
         showGridLines
         showAnimation={false}
@@ -67,3 +76,5 @@ export default function SlackActivityChart({
     </ChartCard>
   );
 }
+
+export default memo(SlackActivityChart);

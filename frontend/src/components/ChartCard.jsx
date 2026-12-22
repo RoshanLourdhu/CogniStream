@@ -1,11 +1,12 @@
+import { memo } from 'react';
 import { Badge, Card, Flex, Text, Title } from '@tremor/react';
 import { EmptyState } from './StatusState';
 
 /**
  * Standardized container for all CogniStream Tremor charts.
- * Ensures consistent card borders, header typography, summary pills, and empty states.
+ * Ensures consistent card borders, header typography, summary pills, responsive overflow safety, and empty states.
  */
-export default function ChartCard({
+function ChartCard({
   title,
   subtitle,
   icon: Icon,
@@ -18,7 +19,7 @@ export default function ChartCard({
   children,
 }) {
   return (
-    <Card className="flex h-full flex-col justify-between rounded-xl border border-slate-800/90 bg-slate-900/90 p-5 ring-slate-800">
+    <Card className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-slate-800/90 bg-slate-900/90 p-4 ring-slate-800 sm:p-5">
       <div>
         <Flex alignItems="start" justifyContent="between" className="gap-3">
           <div className="flex min-w-0 items-start gap-2.5">
@@ -34,7 +35,9 @@ export default function ChartCard({
                 {title}
               </Title>
               {subtitle && (
-                <Text className="mt-0.5 text-xs text-slate-400">{subtitle}</Text>
+                <Text className="mt-0.5 text-xs leading-snug text-slate-400">
+                  {subtitle}
+                </Text>
               )}
             </div>
           </div>
@@ -70,7 +73,7 @@ export default function ChartCard({
       </div>
 
       {hasData ? (
-        <div className="mt-4">{children}</div>
+        <div className="mt-4 min-w-0">{children}</div>
       ) : (
         <div className="mt-4">
           <EmptyState compact title={emptyTitle} message={emptyMessage} />
@@ -79,3 +82,5 @@ export default function ChartCard({
     </Card>
   );
 }
+
+export default memo(ChartCard);

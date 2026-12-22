@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { BarChart } from '@tremor/react';
 import { BellOff } from 'lucide-react';
 import ChartCard from '../components/ChartCard';
@@ -8,6 +9,9 @@ const COLOR_MAP = {
   Interruptions: 'bg-cyan-400',
   'Avg Recovery (min)': 'bg-rose-400',
 };
+
+const CATEGORIES = ['Interruptions', 'Avg Recovery (min)'];
+const COLORS = ['cyan', 'rose'];
 
 function InterruptionTooltip(props) {
   return (
@@ -26,7 +30,7 @@ function InterruptionTooltip(props) {
 /**
  * Breakdown of developer interruptions and average recovery time by source.
  */
-export default function InterruptionSourceChart({
+function InterruptionSourceChart({
   data = [],
   rangeLabel = 'Last 7 Days',
   isSampleData = true,
@@ -45,13 +49,13 @@ export default function InterruptionSourceChart({
       emptyMessage={`No interruption events were recorded across tracked tools for ${rangeLabel}.`}
     >
       <BarChart
-        className="h-64 w-full sm:h-72"
+        className="h-56 w-full sm:h-72 lg:h-80"
         data={data}
         index="source"
-        categories={['Interruptions', 'Avg Recovery (min)']}
-        colors={['cyan', 'rose']}
+        categories={CATEGORIES}
+        colors={COLORS}
         customTooltip={InterruptionTooltip}
-        yAxisWidth={46}
+        yAxisWidth={44}
         showLegend
         showGridLines
         showAnimation={false}
@@ -59,3 +63,5 @@ export default function InterruptionSourceChart({
     </ChartCard>
   );
 }
+
+export default memo(InterruptionSourceChart);

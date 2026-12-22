@@ -1,9 +1,10 @@
+import { memo } from 'react';
 import { Badge, BadgeDelta, Card, Flex, Metric, Text } from '@tremor/react';
 
 /**
  * Reusable KPI card powered by Tremor with Lucide icon and valid comparison badge.
  */
-export default function MetricCard({
+function MetricCard({
   title,
   value,
   delta,
@@ -13,7 +14,7 @@ export default function MetricCard({
   accentClass = 'bg-indigo-500/15 text-indigo-400 ring-indigo-500/25',
 }) {
   return (
-    <Card className="flex h-full flex-col justify-between rounded-xl border border-slate-800/90 bg-slate-900/90 p-5 ring-slate-800 transition-colors hover:border-slate-700/90">
+    <Card className="flex h-full min-w-0 flex-col justify-between rounded-xl border border-slate-800/90 bg-slate-900/90 p-4 ring-slate-800 transition-colors hover:border-slate-700/90 sm:p-5">
       <div>
         <Flex alignItems="center" justifyContent="between" className="gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -56,3 +57,5 @@ export default function MetricCard({
     </Card>
   );
 }
+
+export default memo(MetricCard);

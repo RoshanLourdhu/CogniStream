@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Badge, Card, Text, Title } from '@tremor/react';
 import {
   Clock,
@@ -44,7 +44,7 @@ const SOURCE_CONFIG = {
 /**
  * Chronological developer activity timeline with search, source, and category filters.
  */
-export default function ActivityTimeline({
+function ActivityTimeline({
   events = [],
   rangeLabel = 'Last 7 Days',
   selectedSources: controlledSources,
@@ -287,3 +287,5 @@ export default function ActivityTimeline({
     </Card>
   );
 }
+
+export default memo(ActivityTimeline);

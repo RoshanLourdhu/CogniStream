@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   Badge,
   Card,
@@ -20,6 +21,7 @@ import {
   ErrorState,
   IntegrationUnavailableNotice,
   LoadingState,
+  UpdatingIndicator,
 } from '../components/StatusState';
 import { formatReadableDate } from '../utils/dateFilters';
 import {
@@ -32,7 +34,7 @@ import {
 /**
  * Primary CogniStream analytics overview page.
  */
-export default function DashboardPage({ data, loading, error, onRetry }) {
+function DashboardPage({ data, loading, isUpdating = false, error, onRetry }) {
   if (loading) {
     return (
       <LoadingState
@@ -80,14 +82,25 @@ export default function DashboardPage({ data, loading, error, onRetry }) {
   const rangeLabel = rangeMeta?.label || 'Last 7 Days';
 
   return (
-    <div className="space-y-6">
-      <IntegrationUnavailableNotice
-        connectedToBackend={connectedToBackend}
-        backendStatusMessage={backendStatusMessage}
-        isSampleData={isSampleData}
-        rangeLabel={rangeLabel}
-        dateWindowLabel={dateWindowLabel}
-      />
+    <div
+      className={`space-y-6 transition-opacity duration-150 ${
+        isUpdating ? 'opacity-75' : 'opacity-100'
+      }`}
+    >
+      <div className="flex flex-col gap-3">
+        <IntegrationUnavailableNotice
+          connectedToBackend={connectedToBackend}
+          backendStatusMessage={backendStatusMessage}
+          isSampleData={isSampleData}
+          rangeLabel={rangeLabel}
+          dateWindowLabel={dateWindowLabel}
+        />
+        {isUpdating && (
+          <div>
+            <UpdatingIndicator visible={isUpdating} />
+          </div>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
@@ -224,3 +237,5 @@ export default function DashboardPage({ data, loading, error, onRetry }) {
     </div>
   );
 }
+
+export default memo(DashboardPage);

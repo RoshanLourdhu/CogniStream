@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Badge, Grid } from '@tremor/react';
 import {
   Activity,
@@ -21,6 +21,7 @@ import {
   ErrorState,
   IntegrationUnavailableNotice,
   LoadingState,
+  UpdatingIndicator,
 } from '../components/StatusState';
 import {
   ACTIVITY_SOURCES,
@@ -31,18 +32,24 @@ import { formatCount } from '../utils/formatters';
 /**
  * Developer Activity Analytics page covering GitHub, Slack, Jira, and VS Code.
  */
-export default function DeveloperActivityPage({ data, loading, error, onRetry }) {
+function DeveloperActivityPage({
+  data,
+  loading,
+  isUpdating = false,
+  error,
+  onRetry,
+}) {
   const [selectedSources, setSelectedSources] = useState([]);
 
-  const toggleSource = (source) => {
+  const toggleSource = useCallback((source) => {
     setSelectedSources((prev) =>
       prev.includes(source)
         ? prev.filter((item) => item !== source)
         : [...prev, source],
     );
-  };
+  }, []);
 
-  const clearSources = () => setSelectedSources([]);
+  const clearSources = useCallback(() => setSelectedSources([]), []);
 
   const overview = data?.activityAnalytics?.overview;
   const filteredOverview = useMemo(
@@ -99,14 +106,25 @@ export default function DeveloperActivityPage({ data, loading, error, onRetry })
     !hasSourceFilter || selectedSources.includes(source);
 
   return (
-    <div className="space-y-6">
-      <IntegrationUnavailableNotice
-        connectedToBackend={connectedToBackend}
-        backendStatusMessage={backendStatusMessage}
-        isSampleData={isSampleData}
-        rangeLabel={rangeLabel}
-        dateWindowLabel={dateWindowLabel}
-      />
+    <div
+      className={`space-y-6 transition-opacity duration-150 ${
+        isUpdating ? 'opacity-75' : 'opacity-100'
+      }`}
+    >
+      <div className="flex flex-col gap-3">
+        <IntegrationUnavailableNotice
+          connectedToBackend={connectedToBackend}
+          backendStatusMessage={backendStatusMessage}
+          isSampleData={isSampleData}
+          rangeLabel={rangeLabel}
+          dateWindowLabel={dateWindowLabel}
+        />
+        {isUpdating && (
+          <div>
+            <UpdatingIndicator visible={isUpdating} />
+          </div>
+        )}
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/90 bg-slate-900/70 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -284,3 +302,5 @@ export default function DeveloperActivityPage({ data, loading, error, onRetry })
     </div>
   );
 }
+
+export default memo(DeveloperActivityPage);

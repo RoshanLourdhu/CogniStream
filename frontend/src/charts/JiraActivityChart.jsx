@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import { BarChart } from '@tremor/react';
 import { KanbanSquare } from 'lucide-react';
 import ChartCard from '../components/ChartCard';
@@ -9,6 +10,9 @@ const COLOR_MAP = {
   'Tasks Completed': 'bg-emerald-400',
   'Issues Updated': 'bg-indigo-400',
 };
+
+const CATEGORIES = ['Tasks Created', 'Tasks Completed', 'Issues Updated'];
+const COLORS = ['amber', 'emerald', 'indigo'];
 
 function JiraTooltip(props) {
   return (
@@ -23,13 +27,26 @@ function JiraTooltip(props) {
 /**
  * Jira issue creation, completion, and update trends.
  */
-export default function JiraActivityChart({
+function JiraActivityChart({
   data = [],
   summary = { created: 0, completed: 0, updated: 0 },
   rangeLabel = 'Last 7 Days',
   isSampleData = true,
 }) {
   const hasData = Array.isArray(data) && data.length > 0;
+
+  const summaryItems = useMemo(
+    () => [
+      { label: 'Created', value: formatCount(summary.created) },
+      {
+        label: 'Completed',
+        value: formatCount(summary.completed),
+        valueClass: 'text-emerald-300',
+      },
+      { label: 'Updated', value: formatCount(summary.updated) },
+    ],
+    [summary.created, summary.completed, summary.updated],
+  );
 
   return (
     <ChartCard
@@ -41,24 +58,16 @@ export default function JiraActivityChart({
       hasData={hasData}
       emptyTitle="No Jira Activity"
       emptyMessage={`No Jira task updates recorded for ${rangeLabel}.`}
-      summaryItems={[
-        { label: 'Created', value: formatCount(summary.created) },
-        {
-          label: 'Completed',
-          value: formatCount(summary.completed),
-          valueClass: 'text-emerald-300',
-        },
-        { label: 'Updated', value: formatCount(summary.updated) },
-      ]}
+      summaryItems={summaryItems}
     >
       <BarChart
-        className="h-64 w-full sm:h-72"
+        className="h-56 w-full sm:h-72 lg:h-80"
         data={data}
         index="date"
-        categories={['Tasks Created', 'Tasks Completed', 'Issues Updated']}
-        colors={['amber', 'emerald', 'indigo']}
+        categories={CATEGORIES}
+        colors={COLORS}
         customTooltip={JiraTooltip}
-        yAxisWidth={40}
+        yAxisWidth={44}
         showLegend
         showGridLines
         showAnimation={false}
@@ -66,3 +75,5 @@ export default function JiraActivityChart({
     </ChartCard>
   );
 }
+
+export default memo(JiraActivityChart);

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Badge, Card, Text, Title } from '@tremor/react';
 import {
   AlertCircle,
@@ -45,7 +46,7 @@ const STATUS_META = {
  * Integration status overview for GitHub, Slack, Jira, and VS Code.
  * Clearly distinguishes Connected, Disconnected, Unavailable, and Sample Data.
  */
-export default function IntegrationStatusCard({ integrations = [] }) {
+function IntegrationStatusCard({ integrations = [] }) {
   return (
     <Card className="border border-slate-800/90 bg-slate-900/90 p-5 ring-slate-800">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -108,3 +109,5 @@ export default function IntegrationStatusCard({ integrations = [] }) {
     </Card>
   );
 }
+
+export default memo(IntegrationStatusCard);

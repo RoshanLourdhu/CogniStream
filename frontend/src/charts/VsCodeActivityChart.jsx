@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import { AreaChart } from '@tremor/react';
 import { Code2 } from 'lucide-react';
 import ChartCard from '../components/ChartCard';
@@ -8,6 +9,9 @@ const COLOR_MAP = {
   'Coding Duration (hrs)': 'bg-cyan-400',
   'Focused Coding (hrs)': 'bg-emerald-400',
 };
+
+const CATEGORIES = ['Coding Duration (hrs)', 'Focused Coding (hrs)'];
+const COLORS = ['cyan', 'emerald'];
 
 function VsCodeTooltip(props) {
   return (
@@ -22,13 +26,26 @@ function VsCodeTooltip(props) {
 /**
  * VS Code coding duration, focused coding periods, and active session counts.
  */
-export default function VsCodeActivityChart({
+function VsCodeActivityChart({
   data = [],
   summary = { codingMinutes: 0, focusedMinutes: 0, sessions: 0 },
   rangeLabel = 'Last 7 Days',
   isSampleData = true,
 }) {
   const hasData = Array.isArray(data) && data.length > 0;
+
+  const summaryItems = useMemo(
+    () => [
+      { label: 'Total Coding', value: formatMinutes(summary.codingMinutes) },
+      {
+        label: 'Focused',
+        value: formatMinutes(summary.focusedMinutes),
+        valueClass: 'text-emerald-300',
+      },
+      { label: 'Sessions', value: formatCount(summary.sessions) },
+    ],
+    [summary.codingMinutes, summary.focusedMinutes, summary.sessions],
+  );
 
   return (
     <ChartCard
@@ -40,24 +57,16 @@ export default function VsCodeActivityChart({
       hasData={hasData}
       emptyTitle="No VS Code Activity"
       emptyMessage={`No editor sessions recorded for ${rangeLabel}.`}
-      summaryItems={[
-        { label: 'Total Coding', value: formatMinutes(summary.codingMinutes) },
-        {
-          label: 'Focused',
-          value: formatMinutes(summary.focusedMinutes),
-          valueClass: 'text-emerald-300',
-        },
-        { label: 'Sessions', value: formatCount(summary.sessions) },
-      ]}
+      summaryItems={summaryItems}
     >
       <AreaChart
-        className="h-64 w-full sm:h-72"
+        className="h-56 w-full sm:h-72 lg:h-80"
         data={data}
         index="date"
-        categories={['Coding Duration (hrs)', 'Focused Coding (hrs)']}
-        colors={['cyan', 'emerald']}
+        categories={CATEGORIES}
+        colors={COLORS}
         customTooltip={VsCodeTooltip}
-        yAxisWidth={42}
+        yAxisWidth={44}
         showLegend
         showGridLines
         showAnimation={false}
@@ -65,3 +74,5 @@ export default function VsCodeActivityChart({
     </ChartCard>
   );
 }
+
+export default memo(VsCodeActivityChart);

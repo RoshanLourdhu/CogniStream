@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import { AreaChart } from '@tremor/react';
 import { GitBranch } from 'lucide-react';
 import ChartCard from '../components/ChartCard';
@@ -9,6 +10,9 @@ const COLOR_MAP = {
   'Pull Requests': 'bg-emerald-400',
   'Active Repos': 'bg-cyan-400',
 };
+
+const CATEGORIES = ['Commits', 'Pull Requests', 'Active Repos'];
+const COLORS = ['indigo', 'emerald', 'cyan'];
 
 function GitHubTooltip(props) {
   return (
@@ -23,13 +27,22 @@ function GitHubTooltip(props) {
 /**
  * GitHub commit, pull request, and repository contribution trends.
  */
-export default function GitHubActivityChart({
+function GitHubActivityChart({
   data = [],
   summary = { commits: 0, pullRequests: 0, maxRepos: 0 },
   rangeLabel = 'Last 7 Days',
   isSampleData = true,
 }) {
   const hasData = Array.isArray(data) && data.length > 0;
+
+  const summaryItems = useMemo(
+    () => [
+      { label: 'Commits', value: formatCount(summary.commits) },
+      { label: 'Pull Requests', value: formatCount(summary.pullRequests) },
+      { label: 'Peak Active Repos', value: formatCount(summary.maxRepos) },
+    ],
+    [summary.commits, summary.pullRequests, summary.maxRepos],
+  );
 
   return (
     <ChartCard
@@ -41,20 +54,16 @@ export default function GitHubActivityChart({
       hasData={hasData}
       emptyTitle="No GitHub Activity"
       emptyMessage={`No commits or pull requests recorded for ${rangeLabel}.`}
-      summaryItems={[
-        { label: 'Commits', value: formatCount(summary.commits) },
-        { label: 'Pull Requests', value: formatCount(summary.pullRequests) },
-        { label: 'Peak Active Repos', value: formatCount(summary.maxRepos) },
-      ]}
+      summaryItems={summaryItems}
     >
       <AreaChart
-        className="h-64 w-full sm:h-72"
+        className="h-56 w-full sm:h-72 lg:h-80"
         data={data}
         index="date"
-        categories={['Commits', 'Pull Requests', 'Active Repos']}
-        colors={['indigo', 'emerald', 'cyan']}
+        categories={CATEGORIES}
+        colors={COLORS}
         customTooltip={GitHubTooltip}
-        yAxisWidth={40}
+        yAxisWidth={44}
         showLegend
         showGridLines
         showAnimation={false}
@@ -62,3 +71,5 @@ export default function GitHubActivityChart({
     </ChartCard>
   );
 }
+
+export default memo(GitHubActivityChart);

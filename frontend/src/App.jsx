@@ -1,15 +1,19 @@
-import { useState } from 'react';
-import { NAV_ITEMS } from './utils/navigation';
+import { Suspense, lazy, useState } from 'react';
+import { LoadingState } from './components/StatusState';
 import { useDashboardData } from './hooks/useDashboardData';
 import DashboardLayout from './layouts/DashboardLayout';
-import DashboardPage from './pages/DashboardPage';
-import DeveloperActivityPage from './pages/DeveloperActivityPage';
-import SectionPlaceholderPage from './pages/SectionPlaceholderPage';
+import { NAV_ITEMS } from './utils/navigation';
+
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const DeveloperActivityPage = lazy(() => import('./pages/DeveloperActivityPage'));
+const SectionPlaceholderPage = lazy(() => import('./pages/SectionPlaceholderPage'));
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('overview');
-  const { range, setRange, data, error, loading, refetch } = useDashboardData('7d');
-  const activeNavItem = NAV_ITEMS.find((item) => item.id === activeTab) || NAV_ITEMS[0];
+  const { range, setRange, data, error, loading, isUpdating, refetch } =
+    useDashboardData('7d');
+  const activeNavItem =
+    NAV_ITEMS.find((item) => item.id === activeTab) || NAV_ITEMS[0];
 
   const renderContent = () => {
     if (activeTab === 'overview') {
@@ -17,6 +21,7 @@ export default function App() {
         <DashboardPage
           data={data}
           loading={loading}
+          isUpdating={isUpdating}
           error={error}
           onRetry={refetch}
         />
@@ -28,6 +33,7 @@ export default function App() {
         <DeveloperActivityPage
           data={data}
           loading={loading}
+          isUpdating={isUpdating}
           error={error}
           onRetry={refetch}
         />
@@ -56,7 +62,18 @@ export default function App() {
       connectedToBackend={Boolean(data?.connectedToBackend)}
       isSampleData={data?.isSampleData ?? true}
     >
-      {renderContent()}
+      <Suspense
+        fallback={
+          <LoadingState
+            title={`Loading ${activeNavItem.label}`}
+            message="Preparing dashboard view..."
+            kpiCount={activeTab === 'activity' ? 5 : 4}
+            showSkeleton={activeTab === 'overview' || activeTab === 'activity'}
+          />
+        }
+      >
+        {renderContent()}
+      </Suspense>
     </DashboardLayout>
   );
 }

@@ -9,6 +9,24 @@ import {
 } from 'lucide-react';
 
 /**
+ * Subtle inline updating indicator when refreshing data in-place.
+ */
+export function UpdatingIndicator({ visible, label = 'Updating analytics...' }) {
+  if (!visible) return null;
+
+  return (
+    <div
+      className="inline-flex items-center gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs text-indigo-200"
+      role="status"
+      aria-live="polite"
+    >
+      <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" aria-hidden="true" />
+      <span>{label}</span>
+    </div>
+  );
+}
+
+/**
  * Reusable loading state with optional dashboard skeleton layout to prevent layout shift.
  */
 export function LoadingState({
