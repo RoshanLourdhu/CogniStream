@@ -179,7 +179,7 @@ def identify_coding_sessions(df: pl.DataFrame) -> pl.DataFrame:
 def calculate_context_switching_metrics(
     df: pl.DataFrame,
 ) -> pl.DataFrame:
-    """Calculate context switching frequency and interruption metrics."""
+    """Calculate context switching frequency, interruptions and tax."""
 
     df = df.sort(["developer_id", "timestamp"])
 
@@ -242,8 +242,37 @@ def calculate_context_switching_metrics(
         .alias("context_switches_per_hour")
     )
 
+    # Initial context switching tax assumption: 5 minutes per switch
+    recovery_time_sec = 300
+
+    metrics = metrics.with_columns(
+        (
+            pl.col("context_switch_count") * recovery_time_sec
+        ).alias("context_switch_tax_sec")
+    )
+
+    # Convert estimated tax into minutes
+    metrics = metrics.with_columns(
+        (
+            pl.col("context_switch_tax_sec") / 60
+        ).alias("context_switch_tax_min")
+    )
+
+    # Calculate context switching tax percentage
+    metrics = metrics.with_columns(
+        pl.when(pl.col("tracking_duration_sec") > 0)
+        .then(
+            pl.col("context_switch_tax_sec")
+            / pl.col("tracking_duration_sec")
+            * 100
+        )
+        .otherwise(0.0)
+        .alias("context_switch_tax_percent")
+    )
+
     return metrics.drop([
         "first_event",
         "last_event",
         "tracking_duration_sec",
     ])
+      
