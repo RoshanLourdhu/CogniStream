@@ -9,6 +9,7 @@ import {
   KanbanSquare,
   MessageSquare,
 } from 'lucide-react';
+import ActivityDistributionChart from '../charts/ActivityDistributionChart';
 import GitHubActivityChart from '../charts/GitHubActivityChart';
 import JiraActivityChart from '../charts/JiraActivityChart';
 import SlackActivityChart from '../charts/SlackActivityChart';
@@ -16,6 +17,7 @@ import VsCodeActivityChart from '../charts/VsCodeActivityChart';
 import ActivityTimeline from '../components/ActivityTimeline';
 import IntegrationStatusCard from '../components/IntegrationStatusCard';
 import MetricCard from '../components/MetricCard';
+import ProductivityInsightsSection from '../components/ProductivityInsightsSection';
 import {
   EmptyState,
   ErrorState,
@@ -286,6 +288,19 @@ function DeveloperActivityPage({
               />
             )}
           </Grid>
+
+          <ActivityDistributionChart
+            overview={overview}
+            selectedSources={selectedSources}
+            rangeLabel={rangeLabel}
+            isSampleData={isSampleData}
+          />
+
+          <ProductivityInsightsSection
+            data={data}
+            selectedSources={selectedSources}
+            rangeLabel={rangeLabel}
+          />
 
           <Grid numItemsLg={2} className="gap-6">
             <ActivityTimeline

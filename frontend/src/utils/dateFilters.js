@@ -124,8 +124,11 @@ export function getPreviousWindowRecords(records, range, referenceIsoDate) {
  * @returns {{ text: string, deltaType: 'moderateIncrease' | 'moderateDecrease' | 'unchanged' } | null}
  */
 export function computeComparisonDelta(current, previous, lowerIsBetter = false) {
-  if (!Number.isFinite(previous) || previous <= 0 || !Number.isFinite(current)) {
+  if (!Number.isFinite(previous) || previous < 0 || !Number.isFinite(current)) {
     return null;
+  }
+  if (previous === 0) {
+    return current === 0 ? { text: '0.0%', deltaType: 'unchanged' } : null;
   }
   const pct = ((current - previous) / previous) * 100;
   if (Math.abs(pct) < 0.05) {

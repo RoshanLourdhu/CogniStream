@@ -13,9 +13,11 @@ import {
   Title,
 } from '@tremor/react';
 import { BellOff, Clock, GitBranch, Zap } from 'lucide-react';
+import ActivityDistributionChart from '../charts/ActivityDistributionChart';
 import FlowTrendChart from '../charts/FlowTrendChart';
 import InterruptionSourceChart from '../charts/InterruptionSourceChart';
 import MetricCard from '../components/MetricCard';
+import ProductivityInsightsSection from '../components/ProductivityInsightsSection';
 import {
   EmptyState,
   ErrorState,
@@ -162,6 +164,14 @@ function DashboardPage({ data, loading, isUpdating = false, error, onRetry }) {
               isSampleData={isSampleData}
             />
           </Grid>
+
+          <ActivityDistributionChart
+            overview={data.activityAnalytics?.overview}
+            rangeLabel={rangeLabel}
+            isSampleData={isSampleData}
+          />
+
+          <ProductivityInsightsSection data={data} rangeLabel={rangeLabel} />
 
           <Card className="rounded-xl border border-slate-800/90 bg-slate-900/90 p-5 ring-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
