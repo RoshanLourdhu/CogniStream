@@ -1,17 +1,21 @@
 """Service layer for computing developer analytics from ActivityRepository."""
 
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 
+from app.core.config import settings
 from app.core.exceptions import InvalidDateRangeError
 from app.models.activity import ActivitySource, DeveloperActivityEvent
 from app.models.analytics import (
     ActivitySummaryResponse,
+    CodingSessionDetail,
+    CodingSessionsAnalyticsResponse,
     ContextSwitchingAnalyticsResponse,
     DailyAggregate,
     DailyInterruptionPoint,
+    DailySessionMetric,
     DeveloperActivityAnalyticsResponse,
     FocusAnalyticsResponse,
     InterruptionAnalyticsResponse,
@@ -76,6 +80,28 @@ def deduplicate_events(
             seen_ids.add(event.event_id)
             unique.append(event)
     return unique
+
+
+def merge_active_intervals(
+    intervals: list[tuple[datetime, datetime]],
+) -> int:
+    """Merge overlapping [start, end] intervals and return total active seconds."""
+    if not intervals:
+        return 0
+    ordered = sorted(intervals, key=lambda pair: (pair[0], pair[1]))
+    merged_start, merged_end = ordered[0]
+    total_seconds = 0
+
+    for start, end in ordered[1:]:
+        if start <= merged_end:
+            if end > merged_end:
+                merged_end = end
+        else:
+            total_seconds += int((merged_end - merged_start).total_seconds())
+            merged_start, merged_end = start, end
+
+    total_seconds += int((merged_end - merged_start).total_seconds())
+    return max(0, total_seconds)
 
 
 class AnalyticsService:
@@ -380,6 +406,149 @@ class AnalyticsService:
             interruption_duration_minutes=round(interruption_duration_sec / 60.0, 2),
             interruptions_by_source=dict(interruptions_by_source),
             daily_interruption_trend=trend,
+            storage_mode=self.repository.storage_mode,
+        )
+
+    def get_coding_sessions_analytics(
+        self,
+        *,
+        developer_id: str | None = None,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+        session_gap_seconds: int | None = None,
+        limit: int = 100,
+    ) -> CodingSessionsAnalyticsResponse:
+        """Identify coding sessions per developer and compute session statistics."""
+        gap_threshold = (
+            session_gap_seconds
+            if session_gap_seconds is not None
+            else settings.coding_session_gap_seconds
+        )
+        if gap_threshold <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="session_gap_seconds must be a positive integer.",
+            )
+
+        events = self._fetch_filtered_events(
+            developer_id=developer_id,
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+        by_dev: dict[str, list[DeveloperActivityEvent]] = defaultdict(list)
+        for event in events:
+            by_dev[event.developer_id].append(event)
+
+        identified_sessions: list[CodingSessionDetail] = []
+        sessions_by_dev: Counter[str] = Counter()
+        daily_counts: Counter[str] = Counter()
+        daily_durations: Counter[str] = Counter()
+
+        for dev_id in sorted(by_dev):
+            dev_events = by_dev[dev_id]
+            current_group: list[DeveloperActivityEvent] = []
+            current_max_end: datetime | None = None
+            session_index = 0
+
+            def _finalize_group() -> None:
+                nonlocal session_index
+                if not current_group:
+                    return
+                session_index += 1
+                intervals = [
+                    (
+                        _ensure_utc(item.timestamp),
+                        _ensure_utc(item.timestamp)
+                        + timedelta(seconds=_extract_duration_sec(item)),
+                    )
+                    for item in current_group
+                ]
+                sess_start = min(start for start, _ in intervals)
+                sess_end = max(end for _, end in intervals)
+                active_sec = merge_active_intervals(intervals)
+                elapsed_sec = max(0, int((sess_end - sess_start).total_seconds()))
+
+                detail = CodingSessionDetail(
+                    session_id=f"{dev_id}_{session_index}",
+                    developer_id=dev_id,
+                    session_start=sess_start,
+                    session_end=sess_end,
+                    duration_seconds=active_sec,
+                    elapsed_span_seconds=elapsed_sec,
+                    event_count=len(current_group),
+                )
+                identified_sessions.append(detail)
+                sessions_by_dev[dev_id] += 1
+                day_key = sess_start.date().isoformat()
+                daily_counts[day_key] += 1
+                daily_durations[day_key] += active_sec
+
+            for event in dev_events:
+                if not _is_focus_event(event):
+                    _finalize_group()
+                    current_group = []
+                    current_max_end = None
+                    continue
+
+                ev_start = _ensure_utc(event.timestamp)
+                ev_end = ev_start + timedelta(seconds=_extract_duration_sec(event))
+
+                if current_group and current_max_end is not None:
+                    gap_sec = (ev_start - current_max_end).total_seconds()
+                    if gap_sec > gap_threshold:
+                        _finalize_group()
+                        current_group = []
+                        current_max_end = None
+
+                current_group.append(event)
+                if current_max_end is None or ev_end > current_max_end:
+                    current_max_end = ev_end
+
+            _finalize_group()
+
+        identified_sessions.sort(key=lambda s: s.session_start)
+        total_sessions = len(identified_sessions)
+        total_sec = sum(s.duration_seconds for s in identified_sessions)
+        durations_min = [s.duration_seconds / 60.0 for s in identified_sessions]
+
+        daily_coding_duration = [
+            DailySessionMetric(
+                date=day,
+                session_count=daily_counts[day],
+                coding_duration_seconds=daily_durations[day],
+                coding_duration_minutes=round(daily_durations[day] / 60.0, 2),
+            )
+            for day in sorted(daily_counts)
+        ]
+
+        return CodingSessionsAnalyticsResponse(
+            session_definition=(
+                "Operationally identified sequence of eligible uninterrupted coding "
+                "events per developer where inactivity gaps do not exceed the threshold "
+                "(not a direct measurement of psychological flow state)."
+            ),
+            session_gap_threshold_seconds=gap_threshold,
+            duration_methodology=(
+                "Merged non-overlapping active event intervals [timestamp, timestamp + duration_sec]; "
+                "overlapping intervals are not double-counted and idle gaps are excluded."
+            ),
+            total_coding_sessions=total_sessions,
+            total_coding_duration_seconds=total_sec,
+            total_coding_duration_minutes=round(total_sec / 60.0, 2),
+            average_session_duration_minutes=(
+                round(sum(durations_min) / total_sessions, 2) if total_sessions else 0.0
+            ),
+            longest_session_duration_minutes=(
+                round(max(durations_min), 2) if durations_min else 0.0
+            ),
+            shortest_session_duration_minutes=(
+                round(min(durations_min), 2) if durations_min else 0.0
+            ),
+            sessions_by_developer=dict(sessions_by_dev),
+            daily_session_count=dict(sorted(daily_counts.items())),
+            daily_coding_duration=daily_coding_duration,
+            sessions=identified_sessions[:limit],
             storage_mode=self.repository.storage_mode,
         )
 

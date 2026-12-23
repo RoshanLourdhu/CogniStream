@@ -107,3 +107,43 @@ class InterruptionAnalyticsResponse(BaseModel):
     interruptions_by_source: dict[str, int]
     daily_interruption_trend: list[DailyInterruptionPoint]
     storage_mode: str
+
+
+class CodingSessionDetail(BaseModel):
+    """Operationally identified uninterrupted coding session."""
+
+    session_id: str
+    developer_id: str
+    session_start: datetime
+    session_end: datetime
+    duration_seconds: int
+    elapsed_span_seconds: int
+    event_count: int
+
+
+class DailySessionMetric(BaseModel):
+    """Daily coding session count and active coding duration."""
+
+    date: str
+    session_count: int
+    coding_duration_seconds: int
+    coding_duration_minutes: float
+
+
+class CodingSessionsAnalyticsResponse(BaseModel):
+    """Session-level coding analytics computed from stored activity events."""
+
+    session_definition: str
+    session_gap_threshold_seconds: int
+    duration_methodology: str
+    total_coding_sessions: int
+    total_coding_duration_seconds: int
+    total_coding_duration_minutes: float
+    average_session_duration_minutes: float
+    longest_session_duration_minutes: float
+    shortest_session_duration_minutes: float
+    sessions_by_developer: dict[str, int]
+    daily_session_count: dict[str, int]
+    daily_coding_duration: list[DailySessionMetric]
+    sessions: list[CodingSessionDetail]
+    storage_mode: str

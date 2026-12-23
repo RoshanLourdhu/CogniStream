@@ -7,6 +7,7 @@ from fastapi import APIRouter, Query, status
 from app.models.activity import ActivitySource, ErrorResponse
 from app.models.analytics import (
     ActivitySummaryResponse,
+    CodingSessionsAnalyticsResponse,
     ContextSwitchingAnalyticsResponse,
     DeveloperActivityAnalyticsResponse,
     FocusAnalyticsResponse,
@@ -138,4 +139,29 @@ def get_interruption_analytics(
         source=source,
         start_date=start_date,
         end_date=end_date,
+    )
+
+
+@router.get(
+    "/sessions",
+    response_model=CodingSessionsAnalyticsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get developer coding session analytics",
+    responses={
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
+        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+    },
+)
+def get_coding_sessions_analytics(
+    developer_id: str | None = Query(default=None, description="Filter by developer ID."),
+    start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
+    end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
+    limit: int = Query(default=100, ge=1, le=1000, description="Max session details to return."),
+) -> CodingSessionsAnalyticsResponse:
+    """Identify coding sessions and return session-level duration and count statistics."""
+    return analytics_service.get_coding_sessions_analytics(
+        developer_id=developer_id,
+        start_date=start_date,
+        end_date=end_date,
+        limit=limit,
     )

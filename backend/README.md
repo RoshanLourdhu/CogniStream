@@ -43,6 +43,7 @@ backend/
 │   ├── test_activities.py
 │   ├── test_analytics_api.py
 │   ├── test_clickhouse_persistence.py
+│   ├── test_coding_sessions.py
 │   ├── test_repository_persistence.py
 │   └── test_simulator_integration.py
 ├── .env.example
@@ -323,6 +324,7 @@ Analytics endpoints compute real descriptive metrics directly from `ActivityRepo
 | `GET /api/v1/analytics/focus` | `developer_id`, `start_date`, `end_date` | Deep-work duration (`category == "deep_work"` or `active_coding`/`coding`), average focus session duration, `focus_ratio` |
 | `GET /api/v1/analytics/context-switching` | `developer_id`, `start_date`, `end_date` | Observed chronological `source` and `context_tag` transitions per developer and `context_switch_rate` |
 | `GET /api/v1/analytics/interruptions` | `developer_id`, `source`, `start_date`, `end_date` | Interruption count, `interruption_percentage` (`count * 100 / total`), duration, source breakdown, daily trend |
+| `GET /api/v1/analytics/sessions` | `developer_id`, `start_date`, `end_date`, `limit` | Operationally identified coding sessions, duration stats, developer counts, and daily breakdown |
 
 ### Implemented vs. Planned Metrics & Date Filtering
 
@@ -331,3 +333,10 @@ Analytics endpoints compute real descriptive metrics directly from `ActivityRepo
 - **Implemented:** Event counts, durations, distributions, `focus_ratio`, `observed_source_switches`, `observed_context_tag_switches`, `interruption_percentage`, and daily trends.
 - **Pending Nisha's Polars Analytics Module:** `focus_fragmentation_index`, `flow_state_stability_estimate`, `task_resumption_latency`, and `unplanned_switching_ratio` (explicitly listed in `pending_metrics` on `/focus` and `/context-switching`).
 - **Frontend Integration:** Navya's dashboard (`origin/navya`) currently probes `/health` and uses `Sample Data Mode`; it can now be connected to `/api/v1/analytics/*` once live data is populated.
+
+### Coding Session Analytics (`GET /api/v1/analytics/sessions`)
+
+- **Operational Definition:** A coding session is a chronological sequence of eligible uninterrupted coding events (`category == "deep_work"` or `event_type` in `{"active_coding", "coding"}`, with `is_interruption != true`) for the same developer where inactivity gaps do not exceed `CODING_SESSION_GAP_SECONDS` (default: `300` seconds). Non-coding or interruption events break the current session.
+- **Note on Flow-State:** Coding-session identification is an operational activity-based measurement, **not** a direct measurement of psychological flow state or cognitive load.
+- **Duration Methodology:** Active intervals `[timestamp, timestamp + duration_sec]` within each session are merged (`merge_active_intervals`) so overlapping durations are not double-counted and idle gaps are excluded from `duration_seconds`. `elapsed_span_seconds` (`session_end - session_start`) is reported separately.
+- **Relationship to Nisha's Polars Module:** Implemented independently in `AnalyticsService.get_coding_sessions_analytics()` over `ActivityRepository` (supporting `active_coding` + `deep_work` and interval merging) while `analytics/src/event_processing.py` on `origin/nisha` remains untested.

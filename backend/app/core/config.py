@@ -30,6 +30,13 @@ class Settings:
     clickhouse_table: str = os.getenv("CLICKHOUSE_TABLE", "activity_events")
     clickhouse_user: str = os.getenv("CLICKHOUSE_USER", "default")
     clickhouse_password: str = os.getenv("CLICKHOUSE_PASSWORD", "")
+    coding_session_gap_seconds: int = int(
+        os.getenv("CODING_SESSION_GAP_SECONDS", "300")
+    )
+
+    def __post_init__(self) -> None:
+        if self.coding_session_gap_seconds <= 0:
+            raise ValueError("CODING_SESSION_GAP_SECONDS must be a positive integer.")
 
 
 settings = Settings()
