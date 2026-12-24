@@ -20,8 +20,9 @@ backend/
 │   │       └── analytics.py     # GET /api/v1/analytics/* endpoints
 │   ├── core/
 │   │   ├── __init__.py
-│   │   ├── config.py            # Environment-backed application settings
-│   │   └── exceptions.py        # Domain exceptions & global error handlers
+│   │   ├── config.py              # Environment-backed application settings
+│   │   ├── event_classification.py # Canonical event-type mapping contract
+│   │   └── exceptions.py          # Domain exceptions & global error handlers
 │   ├── db/
 │   │   ├── __init__.py
 │   │   └── clickhouse.py        # Lazy ClickHouse connection lifecycle manager
@@ -44,6 +45,7 @@ backend/
 │   ├── test_analytics_api.py
 │   ├── test_clickhouse_persistence.py
 │   ├── test_coding_sessions.py
+│   ├── test_event_classification.py
 │   ├── test_repository_persistence.py
 │   └── test_simulator_integration.py
 ├── .env.example
@@ -340,3 +342,18 @@ Analytics endpoints compute real descriptive metrics directly from `ActivityRepo
 - **Note on Flow-State:** Coding-session identification is an operational activity-based measurement, **not** a direct measurement of psychological flow state or cognitive load.
 - **Duration Methodology:** Active intervals `[timestamp, timestamp + duration_sec]` within each session are merged (`merge_active_intervals`) so overlapping durations are not double-counted and idle gaps are excluded from `duration_seconds`. `elapsed_span_seconds` (`session_end - session_start`) is reported separately.
 - **Relationship to Nisha's Polars Module:** Implemented independently in `AnalyticsService.get_coding_sessions_analytics()` over `ActivityRepository` (supporting `active_coding` + `deep_work` and interval merging) while `analytics/src/event_processing.py` on `origin/nisha` remains untested.
+
+## Canonical Event Classification Contract (`app/core/event_classification.py`)
+
+To keep Sam's simulator (`origin/sam`), Roshan's FastAPI backend, and Nisha's Polars analytics (`origin/nisha`) aligned without mutating original telemetry:
+
+- **Separation of Concepts:** `source` identifies the platform (`github`, `slack`, `jira`, `vscode`), `event_type` preserves the original action (`active_coding`, `coding`, `pr_review`, etc.), `category` preserves the activity category (`deep_work`, `communication`, etc.), and `is_interruption` preserves the explicit interruption flag (communication events are **not** automatically assumed to be interruptions).
+- **Authoritative Alias Mapping (`EVENT_TYPE_ALIAS_MAP`):**
+  - `coding`, `active_coding` -> `coding`
+  - `communication`, `message`, `slack_message_thread` -> `communication`
+  - `interruption` -> `interruption`
+  - `idle`, `idle_period` -> `idle`
+  - `blocker`, `issue_blocker_flagged` -> `blocker`
+  - `pull_request`, `pull_request_opened`, `pr_opened`, `pr_review`, `pr_merged` -> `pull_request`
+  - Unknown, empty, or missing `event_type` values -> `other`
+- **Original Preservation & Storage Compatibility:** `event_normalizer.py` preserves `event_type` and stores `canonical_event_type` and `original_event_type` in `activity_details` (which serializes into ClickHouse `metadata` JSON without requiring any database schema migration). Historical stored events are classified on the fly.

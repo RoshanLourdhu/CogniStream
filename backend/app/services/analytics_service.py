@@ -6,6 +6,11 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException, status
 
 from app.core.config import settings
+from app.core.event_classification import (
+    CanonicalEventType,
+    classify_event_type,
+    is_eligible_coding_event,
+)
 from app.core.exceptions import InvalidDateRangeError
 from app.models.activity import ActivitySource, DeveloperActivityEvent
 from app.models.analytics import (
@@ -47,14 +52,19 @@ def _extract_is_interruption(event: DeveloperActivityEvent) -> bool | None:
 
 
 def _is_focus_event(event: DeveloperActivityEvent) -> bool:
-    if _extract_is_interruption(event) is True:
-        return False
-    category = str(event.activity_details.get("category", "")).strip().lower()
-    if category == "deep_work":
-        return True
-    if event.event_type.strip().lower() in {"active_coding", "coding"}:
-        return True
-    return False
+    category = event.activity_details.get("category")
+    return is_eligible_coding_event(
+        event_type=event.event_type,
+        category=category if isinstance(category, str) else None,
+        is_interruption=_extract_is_interruption(event),
+    )
+
+
+def _is_interruption_event(event: DeveloperActivityEvent) -> bool:
+    explicit = _extract_is_interruption(event)
+    if explicit is not None:
+        return explicit
+    return classify_event_type(event.event_type) == CanonicalEventType.INTERRUPTION
 
 
 def validate_date_range(
@@ -382,7 +392,7 @@ class AnalyticsService:
         for event in events:
             day_key = _ensure_utc(event.timestamp).date().isoformat()
             daily_buckets[day_key]["total_events"] += 1
-            if _extract_is_interruption(event) is True:
+            if _is_interruption_event(event):
                 interruption_count += 1
                 interruption_duration_sec += _extract_duration_sec(event)
                 interruptions_by_source[event.source.value] += 1

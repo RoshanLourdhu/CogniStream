@@ -4,6 +4,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.core.event_classification import classify_event_type
 from app.models.activity import ActivitySource, DeveloperActivityEvent
 
 SOURCE_ALIAS_MAP: dict[str, str] = {
@@ -102,11 +103,19 @@ def normalize_simulator_event(raw_event: Any) -> DeveloperActivityEvent:
             raise EventNormalizationError("is_interruption must be a boolean.")
         activity_details.setdefault("is_interruption", is_interruption)
 
+    raw_event_type = raw_event.get("event_type")
+    canonical_type = classify_event_type(
+        raw_event_type if isinstance(raw_event_type, str) else None
+    )
+    activity_details.setdefault("canonical_event_type", canonical_type.value)
+    if isinstance(raw_event_type, str) and raw_event_type.strip():
+        activity_details.setdefault("original_event_type", raw_event_type.strip())
+
     candidate_payload = {
         "event_id": raw_event.get("event_id"),
         "developer_id": raw_event.get("developer_id"),
         "source": normalized_source,
-        "event_type": raw_event.get("event_type"),
+        "event_type": raw_event_type,
         "timestamp": raw_event.get("timestamp"),
         "application": derive_application(normalized_source),
         "activity_details": activity_details,
