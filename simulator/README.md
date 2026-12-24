@@ -28,9 +28,33 @@ Implemented in `simulator/schema.py` and validated by `simulator/validate_data.p
 | :--- | :--- | :--- | :--- | :--- |
 | `vscode_activitywatch` | `active_coding` | `deep_work` | `false` | `file_name`, `language`, `keystrokes`, `lines_modified` |
 | `github` | `git_commit` | `deep_work` | `false` | `repo`, `branch`, `files_changed` |
-| `github` | `pr_review` | `code_review` | `true` | `repo`, `comments_left`, `approved` |
+| `github` | `pr_review` | `code_review` | `true` | `repo`, `pull_request_number`, `comments_left`, `approved` |
+| `github` | `pr_opened` | `code_review` | `true` | `repo`, `pull_request_number` |
+| `github` | `pr_merged` | `code_review` | `true` | `repo`, `pull_request_number` |
 | `slack` | `slack_message_thread` | `communication` | `true` | `channel`, `is_dm`, `messages_sent` |
 | `jira` | `issue_status_update` | `task_management` | `true` | `ticket_key`, `transition`, `context_switched` |
+| `jira` | `issue_blocker_flagged` | `task_management` | `true` | `ticket_key`, `context_switched`, `blocker_reason` |
+| `vscode_activitywatch` | `idle_period` | `idle` | `false` | `paired_event_id` |
+
+### Week 2 Sample Dataset
+
+The checked-in `simulator/data/sample_events.json` contains 618 events:
+
+| `event_type` | Count |
+| :--- | ---: |
+| `idle_period` | 184 (~29.8%) |
+| `active_coding` | 163 |
+| `slack_message_thread` | 92 |
+| `git_commit` | 87 |
+| `pr_review` | 35 |
+| `issue_status_update` | 31 |
+| `issue_blocker_flagged` | 16 |
+| `pr_opened` | 5 |
+| `pr_merged` | 5 |
+
+Each interruption has exactly one paired `idle_period`, and the two events refer to each other through `metadata.paired_event_id`. This gives 184 idle events: one for each of the 184 interruptions (92 Slack threads + 35 PR reviews + 31 Jira status updates + 16 Jira blocker flags + 5 PR openings + 5 PR merges). The `pr_opened` and `pr_merged` counts are balanced at 5 each.
+
+The Week 2 additions do not change the 11-field top-level event schema, the allowed `source` values (`vscode_activitywatch`, `github`, `slack`, `jira`), the non-negative integer `duration_sec` contract, deterministic `event_id` generation for a fixed seed, or Jira's `metadata.context_switched` field. Regression tests in `simulator/tests/test_mock_api.py` cover `GET /events?source=` alias/normalization behavior for `vscode` (including whitespace and case normalization), `github`, empty strings, and invalid values.
 
 ## Mock API Endpoints (for Airflow)
 
@@ -89,5 +113,5 @@ GitHub Actions workflow `.github/workflows/simulator-ci.yml` runs automatically 
 ## Current Limitations & Pending Integration
 
 - **Contract alignment pending:** Field names, `category` values, and response envelopes must be verified against Roshan's backend files (`backend/app/services/simulator_client.py`, `backend/app/services/event_normalizer.py`, and `backend/tests/test_simulator_integration.py`) on `origin/roshan` before modifying `schema.py`.
-- **Event coverage:** Only 5 event types are currently simulated; `idle` is allowed by `VALID_CATEGORIES` but not yet emitted. Mid-session interruptions, PR/review lifecycle pairs, Jira blocker events, and planned vs. unplanned switch flags are planned after schema alignment.
+- **Event coverage:** The simulator emits the nine event types listed above, including idle periods, Jira blocker flags, and PR lifecycle events. Planned vs. unplanned switch flags remain future work.
 - **CI run verification:** Confirm the latest workflow run status in the repository's GitHub **Actions** tab after each push.
