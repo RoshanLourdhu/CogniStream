@@ -6,6 +6,7 @@ import { NAV_ITEMS } from './utils/navigation';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const DeveloperActivityPage = lazy(() => import('./pages/DeveloperActivityPage'));
+const FocusInterruptionPage = lazy(() => import('./pages/FocusInterruptionPage'));
 const SectionPlaceholderPage = lazy(() => import('./pages/SectionPlaceholderPage'));
 
 export default function App() {
@@ -31,6 +32,22 @@ export default function App() {
     if (activeTab === 'activity') {
       return (
         <DeveloperActivityPage
+          data={data}
+          loading={loading}
+          isUpdating={isUpdating}
+          error={error}
+          onRetry={refetch}
+        />
+      );
+    }
+
+    if (
+      activeTab === 'flow' ||
+      activeTab === 'interruptions' ||
+      activeTab === 'switching'
+    ) {
+      return (
+        <FocusInterruptionPage
           data={data}
           loading={loading}
           isUpdating={isUpdating}
@@ -67,8 +84,14 @@ export default function App() {
           <LoadingState
             title={`Loading ${activeNavItem.label}`}
             message="Preparing dashboard view..."
-            kpiCount={activeTab === 'activity' ? 5 : 4}
-            showSkeleton={activeTab === 'overview' || activeTab === 'activity'}
+            kpiCount={activeTab === 'overview' ? 4 : 5}
+            showSkeleton={
+              activeTab === 'overview' ||
+              activeTab === 'activity' ||
+              activeTab === 'flow' ||
+              activeTab === 'interruptions' ||
+              activeTab === 'switching'
+            }
           />
         }
       >

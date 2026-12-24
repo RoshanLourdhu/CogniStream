@@ -432,6 +432,18 @@ export async function fetchDashboardAnalytics(
     'Cognitive Load': record.cognitiveLoad,
   }));
 
+  const focusInterruptionSeries = currentRecords.map((record) => ({
+    isoDate: record.date,
+    date: formatReadableDate(record.date),
+    'Focus Duration (hrs)': record.focusHours,
+    'Avg Block (min)': record.avgFlowDurationMin,
+    'Context Switches': record.contextSwitches,
+    GitHub: record.interruptionsBySource.GitHub || 0,
+    Slack: record.interruptionsBySource.Slack || 0,
+    Jira: record.interruptionsBySource.Jira || 0,
+    'VS Code': record.interruptionsBySource['VS Code'] || 0,
+  }));
+
   const interruptions = buildInterruptionSeries(currentRecords);
   const recentSessions = filterRecordsByDateRange(
     SAMPLE_SESSIONS,
@@ -457,6 +469,7 @@ export async function fetchDashboardAnalytics(
     rangeMeta,
     kpis,
     flowTrends,
+    focusInterruptionSeries,
     interruptions,
     recentSessions,
     activityAnalytics,
