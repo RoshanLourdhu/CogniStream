@@ -10,7 +10,7 @@ from app.core.config import Settings, settings
 from app.core.exceptions import DuplicateActivityError
 from app.db.clickhouse import ClickHouseConnectionManager, DatabaseConnectionError
 from app.models.activity import ActivitySource, DeveloperActivityEvent
-from app.services.event_normalizer import derive_application
+from app.services.event_normalizer import derive_application, normalize_source
 
 CLICKHOUSE_COLUMNS = (
     "event_id",
@@ -260,14 +260,19 @@ class ClickHouseActivityRepository(ActivityRepository):
         if data.get("context_tag"):
             details.setdefault("context_tag", str(data["context_tag"]))
 
-        source_str = str(data["source"])
+        raw_source_val = str(data["source"])
+        normalized_source_str = normalize_source(raw_source_val)
+        if raw_source_val.strip().lower() != normalized_source_str:
+            details.setdefault("raw_source", raw_source_val.strip().lower())
         event_id = str(details.get("raw_event_id") or data["event_id"])
-        application = str(details.get("application") or derive_application(source_str))
+        application = str(
+            details.get("application") or derive_application(normalized_source_str)
+        )
 
         return DeveloperActivityEvent(
             event_id=event_id,
             developer_id=str(data["developer_id"]),
-            source=ActivitySource(source_str),
+            source=ActivitySource(normalized_source_str),
             event_type=str(data["event_type"]),
             timestamp=data["timestamp"],
             application=application,

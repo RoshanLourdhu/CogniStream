@@ -40,6 +40,8 @@ backend/
 │       ├── event_normalizer.py    # Adapter from simulator schema to API schema
 │       └── simulator_client.py    # HTTP client for Sam's Activity Simulator API
 ├── tests/
+│   ├── integration/
+│   │   └── test_clickhouse_repository.py  # Opt-in live ClickHouse tests
 │   ├── test_health.py
 │   ├── test_activities.py
 │   ├── test_analytics_api.py
@@ -300,18 +302,25 @@ Set optional environment variables in `backend/.env` (see `backend/.env.example`
 ### Current Limitations & Future Integration
 
 - **In-Memory Default:** `CLICKHOUSE_ENABLED=false` is the default so local development and unit tests run without a database server. Set `CLICKHOUSE_ENABLED=true` in `backend/.env` to activate `ClickHouseActivityRepository`.
-- **ClickHouse Startup & Initialization (Docker):**
+- **ClickHouse Startup & Initialization (Docker Compose):**
   ```bash
-  docker run -d --name cognistream-clickhouse -p 8123:8123 -p 9000:9000 clickhouse/clickhouse-server:latest
+  cd backend
+  docker compose -f docker-compose.clickhouse.yml up -d
   ```
-  Initialize the database and table using Nisha's SQL scripts (`analytics/sql/01_create_database.sql` and `analytics/sql/02_create_tables.sql` on `nisha`):
-  - `CREATE DATABASE IF NOT EXISTS cognistream;`
-  - `CREATE TABLE IF NOT EXISTS cognistream.activity_events (...) ENGINE = MergeTree ...`
-- **Schema Compatibility Notes:**
+  `docker-compose.clickhouse.yml` mounts `sql/init_clickhouse.sql` (aligned with Nisha's `analytics/sql/01_create_database.sql` and `02_create_tables.sql`) to initialize `cognistream.activity_events` automatically. To stop:
+  ```bash
+  docker compose -f docker-compose.clickhouse.yml down
+  ```
+- **Running Opt-In Live Integration Tests:**
+  ```bash
+  RUN_CLICKHOUSE_INTEGRATION_TESTS=true python -m pytest tests/integration -v
+  ```
+  Ordinary `python -m pytest -v` runs skip live ClickHouse tests automatically when `RUN_CLICKHOUSE_INTEGRATION_TESTS` is not `true`.
+- **Schema Compatibility & Concurrency Limitations:**
   - `cognistream.activity_events` defines `event_id UUID`; non-UUID `event_id` values are deterministically mapped via UUIDv5 with the original value preserved in `metadata.raw_event_id`.
   - `cognistream.activity_events` does not define a separate `application` column, so `application` is stored inside `metadata.application` and restored on retrieval.
-  - Because `MergeTree` does not enforce relational `UNIQUE` constraints, `ClickHouseActivityRepository` performs explicit existence checks before single/batch inserts.
-- **Pending Integration:** `analytics/src/clickhouse_connection.py` on `origin/nisha` is not yet populated, and live ClickHouse server integration testing has not been executed locally.
+  - Because `MergeTree` does not enforce relational `UNIQUE` constraints, `ClickHouseActivityRepository` performs explicit `exists()` checks before single/batch inserts; this is best-effort and not concurrency-safe under simultaneous writers.
+- **Pending Verification:** Live ClickHouse integration has **not** yet been executed in the local Windows environment (Docker Compose and `clickhouse-connect` were unavailable locally; mocked repository tests pass).
 
 ## Developer Analytics API (`/api/v1/analytics`)
 

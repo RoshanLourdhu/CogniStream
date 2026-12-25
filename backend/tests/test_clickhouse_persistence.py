@@ -213,3 +213,72 @@ def test_clickhouse_row_round_trip_and_filtered_retrieval() -> None:
 
     limited = repo.list_events(limit=2)
     assert len(limited) == 2
+
+
+@pytest.mark.parametrize(
+    ("event_type", "canonical", "is_interruption"),
+    [
+        ("coding", "coding", False),
+        ("active_coding", "coding", False),
+        ("communication", "communication", False),
+        ("interruption", "interruption", True),
+        ("idle", "idle", False),
+        ("blocker", "blocker", True),
+        ("pull_request", "pull_request", True),
+        ("custom_unknown", "other", False),
+    ],
+)
+def test_clickhouse_preserves_canonical_event_metadata(
+    event_type: str,
+    canonical: str,
+    is_interruption: bool,
+) -> None:
+    """All Day 11 canonical event types should survive ClickHouse serialization/deserialization."""
+    event = DeveloperActivityEvent(
+        event_id=f"evt-canon-{event_type}",
+        developer_id="dev-roshan",
+        source=ActivitySource.VSCODE,
+        event_type=event_type,
+        timestamp=datetime(2026, 12, 25, 10, 0, 0, tzinfo=timezone.utc),
+        application="VS Code",
+        activity_details={
+            "canonical_event_type": canonical,
+            "original_event_type": event_type,
+            "raw_source": "vscode_activitywatch",
+            "is_interruption": is_interruption,
+        },
+    )
+
+    row = ClickHouseActivityRepository.to_clickhouse_row(event)
+    restored = ClickHouseActivityRepository.from_clickhouse_row(row)
+
+    assert restored.event_id == event.event_id
+    assert restored.event_type == event_type
+    assert restored.source == ActivitySource.VSCODE
+    assert restored.activity_details["canonical_event_type"] == canonical
+    assert restored.activity_details["original_event_type"] == event_type
+    assert restored.activity_details["raw_source"] == "vscode_activitywatch"
+    assert restored.activity_details["is_interruption"] is is_interruption
+
+
+def test_clickhouse_from_row_handles_malformed_metadata_and_legacy_source() -> None:
+    """Historical rows with malformed metadata JSON or vscode_activitywatch source deserialize safely."""
+    legacy_row = {
+        "event_id": str(uuid.uuid4()),
+        "developer_id": "dev-legacy",
+        "developer_name": "Legacy Dev",
+        "timestamp": datetime(2026, 12, 18, 8, 0, 0, tzinfo=timezone.utc),
+        "duration_sec": 240,
+        "source": "vscode_activitywatch",
+        "event_type": "coding",
+        "category": "deep_work",
+        "is_interruption": False,
+        "context_tag": "CS-10",
+        "metadata": "{not-valid-json",
+    }
+
+    restored = ClickHouseActivityRepository.from_clickhouse_row(legacy_row)
+    assert restored.source == ActivitySource.VSCODE
+    assert restored.application == "VS Code"
+    assert restored.activity_details["raw_source"] == "vscode_activitywatch"
+    assert restored.activity_details["duration_sec"] == 240
