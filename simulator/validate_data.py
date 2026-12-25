@@ -1,4 +1,4 @@
-﻿import json
+import json
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -18,6 +18,7 @@ REQUIRED_KEYS = {
 NON_EMPTY_STR_KEYS = (
     "event_id", "developer_id", "developer_name", "event_type", "context_tag",
 )
+JIRA_EVENT_TYPES = {"issue_status_update", "issue_blocker_flagged"}
 
 
 def parse_iso_utc(value: Any) -> datetime:
@@ -37,11 +38,60 @@ def validate_events(events: Any) -> Tuple[List[str], Dict[str, Any]]:
     source_counts: Counter = Counter()
     category_counts: Counter = Counter()
     interruption_counts: Counter = Counter()
+    events_by_id = {
+        event["event_id"]: event
+        for event in events
+        if isinstance(event, dict)
+        and isinstance(event.get("event_id"), str)
+        and event["event_id"].strip()
+    }
+    event_type_counts = Counter(
+        event.get("event_type")
+        for event in events
+        if isinstance(event, dict) and isinstance(event.get("event_type"), str)
+    )
 
     for idx, event in enumerate(events):
         if not isinstance(event, dict):
             errors.append(f"Event {idx} must be a JSON object.")
             continue
+
+        event_type = event.get("event_type")
+        metadata = event.get("metadata")
+        if event_type == "idle_period":
+            paired_event_id = (
+                metadata.get("paired_event_id")
+                if isinstance(metadata, dict)
+                else None
+            )
+            paired_event = (
+                events_by_id.get(paired_event_id)
+                if isinstance(paired_event_id, str)
+                else None
+            )
+            if not isinstance(paired_event_id, str) or not paired_event_id.strip():
+                errors.append(f"Event {idx} idle_period must have a non-empty metadata.paired_event_id.")
+            elif paired_event is None:
+                errors.append(f"Event {idx} idle_period paired_event_id does not identify an existing event.")
+            elif paired_event.get("event_type") == "idle_period":
+                errors.append(f"Event {idx} idle_period paired_event_id must identify a non-idle event.")
+            elif not isinstance(paired_event.get("metadata"), dict) or paired_event["metadata"].get("paired_event_id") != event.get("event_id"):
+                errors.append(f"Event {idx} idle_period paired_event_id must be paired symmetrically.")
+        elif isinstance(metadata, dict) and "paired_event_id" in metadata:
+            paired_event_id = metadata["paired_event_id"]
+            paired_event = events_by_id.get(paired_event_id) if isinstance(paired_event_id, str) else None
+            if paired_event is None:
+                errors.append(f"Event {idx} paired_event_id does not identify an existing event.")
+            elif paired_event.get("event_type") != "idle_period":
+                errors.append(f"Event {idx} paired_event_id must identify an idle_period event.")
+            elif not isinstance(paired_event.get("metadata"), dict) or paired_event["metadata"].get("paired_event_id") != event.get("event_id"):
+                errors.append(f"Event {idx} paired_event_id must be paired symmetrically.")
+
+        if isinstance(event_type, str) and event_type in JIRA_EVENT_TYPES and (
+            not isinstance(metadata, dict)
+            or not isinstance(metadata.get("context_switched"), bool)
+        ):
+            errors.append(f"Event {idx} Jira metadata.context_switched must be a boolean.")
 
         missing = sorted(REQUIRED_KEYS - set(event.keys()))
         if missing:
@@ -89,6 +139,13 @@ def validate_events(events: Any) -> Tuple[List[str], Dict[str, Any]]:
 
         if isinstance(event["developer_id"], str) and event["developer_id"].strip():
             developers.add(event["developer_id"])
+
+    if event_type_counts["pr_opened"] != event_type_counts["pr_merged"]:
+        errors.append(
+            "Dataset has unbalanced PR lifecycle counts: "
+            f"{event_type_counts['pr_opened']} pr_opened vs "
+            f"{event_type_counts['pr_merged']} pr_merged."
+        )
 
     summary: Dict[str, Any] = {
         "total_events": len(events),

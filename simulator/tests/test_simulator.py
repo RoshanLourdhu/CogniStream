@@ -1,4 +1,4 @@
-﻿import unittest
+import unittest
 from pathlib import Path
 import sys
 
@@ -7,10 +7,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from schema import ActivityEvent
 from activity_simulator import generate_dataset
 from simulator.activity_simulator import build_dataset
-from validate_data import validate_file
+from validate_data import validate_events, validate_file
 
 
 class TestCogniStreamSimulator(unittest.TestCase):
+    def make_event(self, event_id, event_type, metadata=None):
+        return ActivityEvent.create(
+            developer_id="DEV-01",
+            developer_name="Arjun Mehta",
+            timestamp="2026-12-16T10:00:00Z",
+            duration_sec=60,
+            source="vscode_activitywatch",
+            event_type=event_type,
+            category="deep_work",
+            is_interruption=False,
+            context_tag="CS-101",
+            metadata=metadata,
+            event_id=event_id,
+        )
+
     def test_valid_event_creation(self):
         event = ActivityEvent.create(
             developer_id="DEV-01",
@@ -43,9 +58,83 @@ class TestCogniStreamSimulator(unittest.TestCase):
 
     def test_generate_dataset_and_validation(self):
         test_out = "simulator/data/test_events.json"
-        batch = generate_dataset(days=2, seed=99, output_path=test_out)
+        batch = generate_dataset(days=2, seed=9, output_path=test_out)
         self.assertGreater(len(batch), 0)
         self.assertTrue(validate_file(test_out))
+
+    def test_idle_period_pairing_must_be_present_and_symmetric(self):
+        idle = self.make_event("idle-1", "idle_period")
+        other = self.make_event("event-1", "slack_message_thread")
+        cases = [
+            [idle, other],
+            [
+                self.make_event(
+                    "idle-1", "idle_period", {"paired_event_id": "missing"}
+                ),
+                other,
+            ],
+            [
+                self.make_event(
+                    "idle-1", "idle_period", {"paired_event_id": "event-1"}
+                ),
+                other,
+            ],
+            [
+                self.make_event(
+                    "idle-1", "idle_period", {"paired_event_id": "event-1"}
+                ),
+                self.make_event(
+                    "event-1", "slack_message_thread", {"paired_event_id": "other"}
+                ),
+            ],
+        ]
+        for events in cases:
+            with self.subTest(events=events):
+                errors, _ = validate_events(events)
+                self.assertTrue(errors)
+
+    def test_pr_opened_and_merged_counts_must_balance(self):
+        errors, _ = validate_events([
+            self.make_event("opened", "pr_opened"),
+        ])
+        self.assertTrue(any("unbalanced PR lifecycle counts" in error for error in errors))
+
+    def test_jira_events_require_boolean_context_switched_metadata(self):
+        cases = [
+            self.make_event("status-missing", "issue_status_update"),
+            self.make_event(
+                "blocker-invalid",
+                "issue_blocker_flagged",
+                {"context_switched": "false"},
+            ),
+        ]
+        for event in cases:
+            with self.subTest(event_type=event["event_type"]):
+                errors, _ = validate_events([event])
+                self.assertTrue(any("context_switched" in error for error in errors))
+
+    def test_valid_minimal_paired_and_balanced_dataset(self):
+        events = [
+            self.make_event(
+                "activity-1",
+                "slack_message_thread",
+                {"paired_event_id": "idle-1"},
+            ),
+            self.make_event(
+                "idle-1",
+                "idle_period",
+                {"paired_event_id": "activity-1"},
+            ),
+            self.make_event("opened-1", "pr_opened"),
+            self.make_event("merged-1", "pr_merged"),
+            self.make_event(
+                "jira-1",
+                "issue_status_update",
+                {"context_switched": False},
+            ),
+        ]
+        errors, _ = validate_events(events)
+        self.assertEqual(errors, [])
 
 
 if __name__ == "__main__":
