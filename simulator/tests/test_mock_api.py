@@ -7,7 +7,8 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from fastapi.testclient import TestClient
-from simulator.mock_api import app
+from simulator.mock_api import SOURCE_ALIASES, app
+from simulator.schema import VALID_SOURCES
 from simulator.validate_data import validate_events
 
 
@@ -44,11 +45,39 @@ class TestMockAPI(unittest.TestCase):
         res = self.client.get("/events?days=1&seed=77&source=github")
         self.assertEqual(res.status_code, 200)
         body = res.json()
+        self.assertEqual(set(body), {"count", "events"})
         self.assertEqual(body["count"], len(body["events"]))
         self.assertGreater(body["count"], 0)
         self.assertTrue(all(e["source"] == "github" for e in body["events"]))
 
-        self.assertEqual(self.client.get("/events?days=1&source=invalid").status_code, 400)
+        vscode_res = self.client.get("/events?days=1&seed=77&source=%20VSCoDe%20")
+        self.assertEqual(vscode_res.status_code, 200)
+        vscode_body = vscode_res.json()
+        self.assertEqual(vscode_body["count"], len(vscode_body["events"]))
+        self.assertGreater(vscode_body["count"], 0)
+        self.assertTrue(
+            all(e["source"] == SOURCE_ALIASES["vscode"] for e in vscode_body["events"])
+        )
+
+        empty_res = self.client.get("/events?days=1&source=")
+        self.assertEqual(empty_res.status_code, 400)
+        invalid_res = self.client.get("/events?days=1&source=invalid")
+        self.assertEqual(invalid_res.status_code, 400)
+        expected_detail = (
+            f"Invalid source. Must be one of {sorted(VALID_SOURCES)} "
+            "(or alias 'vscode')."
+        )
+        self.assertEqual(empty_res.json()["detail"], expected_detail)
+        self.assertEqual(invalid_res.json()["detail"], expected_detail)
+
+        aliases = {
+            "vscode": "vscode_activitywatch",
+            "vscode_activitywatch": "vscode_activitywatch",
+            "github": "github",
+            "slack": "slack",
+            "jira": "jira",
+        }
+        self.assertEqual(SOURCE_ALIASES, aliases)
         self.assertEqual(self.client.get("/events?days=0").status_code, 422)
         self.assertEqual(self.client.get("/events?days=31").status_code, 422)
 

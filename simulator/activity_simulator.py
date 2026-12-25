@@ -1,4 +1,4 @@
-﻿import argparse
+import argparse
 import json
 import random
 import uuid
@@ -73,49 +73,94 @@ def simulate_developer_day(dev: Dict[str, str], day_start: datetime, rng: random
                     },
                     event_id=next_event_id(rng),
                 ))
+                interruption_event = events[-1]
             elif source == "jira":
                 duration = rng.randint(120, 480)
                 new_ticket = rng.choice(TICKETS)
                 switched = new_ticket != current_ticket
                 current_ticket = new_ticket
+                event_type = rng.choices(
+                    ["issue_status_update", "issue_blocker_flagged"],
+                    weights=[0.75, 0.25],
+                )[0]
+                metadata = {
+                    "ticket_key": current_ticket,
+                    "context_switched": switched,
+                }
+                if event_type == "issue_status_update":
+                    metadata["transition"] = rng.choice([
+                        "In Progress -> Review",
+                        "To Do -> In Progress",
+                        "Comment Added",
+                    ])
+                else:
+                    metadata["blocker_reason"] = rng.choice([
+                        "Dependency unavailable",
+                        "Awaiting clarification",
+                        "Build failure",
+                    ])
                 events.append(ActivityEvent.create(
                     developer_id=dev["id"],
                     developer_name=dev["name"],
                     timestamp=iso_utc(current_time),
                     duration_sec=duration,
                     source="jira",
-                    event_type="issue_status_update",
+                    event_type=event_type,
                     category="task_management",
                     is_interruption=True,
                     context_tag=current_ticket,
-                    metadata={
-                        "ticket_key": current_ticket,
-                        "transition": rng.choice(["In Progress -> Review", "To Do -> In Progress", "Comment Added"]),
-                        "context_switched": switched,
-                    },
+                    metadata=metadata,
                     event_id=next_event_id(rng),
                 ))
+                interruption_event = events[-1]
             else:
                 duration = rng.randint(300, 900)
+                event_type = rng.choices(
+                    ["pr_review", "pr_opened", "pr_merged"],
+                    weights=[0.6, 0.2, 0.2],
+                )[0]
+                pull_request_number = rng.randint(12, 48)
+                metadata = {
+                    "repo": "RoshanLourdhu/CogniStream",
+                    "pull_request_number": pull_request_number,
+                }
+                if event_type == "pr_review":
+                    metadata.update({
+                        "comments_left": rng.randint(1, 6),
+                        "approved": rng.random() < 0.7,
+                    })
                 events.append(ActivityEvent.create(
                     developer_id=dev["id"],
                     developer_name=dev["name"],
                     timestamp=iso_utc(current_time),
                     duration_sec=duration,
                     source="github",
-                    event_type="pr_review",
+                    event_type=event_type,
                     category="code_review",
                     is_interruption=True,
-                    context_tag=f"PR-{rng.randint(12, 48)}",
-                    metadata={
-                        "repo": "RoshanLourdhu/CogniStream",
-                        "comments_left": rng.randint(1, 6),
-                        "approved": rng.random() < 0.7,
-                    },
+                    context_tag=f"PR-{pull_request_number}",
+                    metadata=metadata,
                     event_id=next_event_id(rng),
                 ))
+                interruption_event = events[-1]
 
-            current_time += timedelta(seconds=duration + rng.randint(60, 300))
+            idle_duration = rng.randint(60, 300)
+            idle_event_id = next_event_id(rng)
+            interruption_event["metadata"]["paired_event_id"] = idle_event_id
+            events.append(ActivityEvent.create(
+                developer_id=dev["id"],
+                developer_name=dev["name"],
+                timestamp=iso_utc(current_time + timedelta(seconds=duration)),
+                duration_sec=idle_duration,
+                source="vscode_activitywatch",
+                event_type="idle_period",
+                category="idle",
+                is_interruption=False,
+                context_tag=current_ticket,
+                metadata={"paired_event_id": interruption_event["event_id"]},
+                event_id=idle_event_id,
+            ))
+            current_time += timedelta(seconds=duration + idle_duration)
         else:
             coding_duration = rng.randint(1200, 4500)
             file_name, lang = rng.choice(FILES)
