@@ -159,6 +159,7 @@ function FocusInterruptionPage({
           isSampleData={isSampleData}
           rangeLabel={rangeLabel}
           dateWindowLabel={dateWindowLabel}
+          onRetry={onRetry}
         />
         {isUpdating && (
           <div>

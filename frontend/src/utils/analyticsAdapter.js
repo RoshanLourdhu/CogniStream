@@ -56,6 +56,10 @@ export function mapBackendAnalyticsToDashboard({
       'Cognitive Load': null,
     };
     existing.Interruptions = item.interruption_count;
+    existing.GitHub = 0;
+    existing.Slack = 0;
+    existing.Jira = 0;
+    existing['VS Code'] = 0;
     dailyTrendMap.set(item.date, existing);
   });
 
@@ -168,7 +172,14 @@ export function mapBackendAnalyticsToDashboard({
       trend: [],
     },
     timeline,
-    integrations: [],
+    integrations: [
+      {
+        id: 'fastapi',
+        name: 'FastAPI Analytics API',
+        status: 'connected',
+        description: `Connected (${summary?.storage_mode || 'session'} storage)`,
+      },
+    ],
   };
 
   return {

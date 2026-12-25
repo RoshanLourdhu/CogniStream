@@ -102,4 +102,4 @@ The centralized client in `src/services/api.js` integrates with the CogniStream 
 ### Sample Data Mode & Error Handling
 
 - When the FastAPI backend is reachable, `fetchDashboardAnalytics()` queries the live analytics endpoints for the selected date window (`7d`, `30d`, `90d`).
-- When the backend is offline or an analytics request fails, the dashboard falls back to the deterministic 90-day preview dataset (`Sample Data Mode`), displays a status banner with a **Retry** button, and never fabricates unavailable metrics.
+- When the backend is offline or an analytics request fails, the dashboard falls back to the deterministic 90-day preview dataset (`Sample Data Mode`), displays a status banner with a **Retry** button across Overview, Developer Activity, and Focus & Interruption views, and never fabricates unavailable metrics (`null` cognitive load values render as `Pending` rather than `0` or `Unknown`).

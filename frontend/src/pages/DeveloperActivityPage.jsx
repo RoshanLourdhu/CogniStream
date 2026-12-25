@@ -120,6 +120,7 @@ function DeveloperActivityPage({
           isSampleData={isSampleData}
           rangeLabel={rangeLabel}
           dateWindowLabel={dateWindowLabel}
+          onRetry={onRetry}
         />
         {isUpdating && (
           <div>

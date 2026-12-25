@@ -231,9 +231,15 @@ function DashboardPage({ data, loading, isUpdating = false, error, onRetry }) {
                           </TableCell>
                           <TableCell className="text-slate-300">{session.switches}</TableCell>
                           <TableCell>
-                            <Badge color={status.color} size="xs">
-                              {session.cognitiveLoad} · {status.label}
-                            </Badge>
+                            {session.cognitiveLoad == null ? (
+                              <Badge color="slate" size="xs">
+                                Pending
+                              </Badge>
+                            ) : (
+                              <Badge color={status.color} size="xs">
+                                {session.cognitiveLoad} · {status.label}
+                              </Badge>
+                            )}
                           </TableCell>
                         </TableRow>
                       );
