@@ -45,9 +45,13 @@ frontend/
 │   │   ├── api.js
 │   │   └── sampleData.js
 │   └── utils/
+│       ├── activityFilters.js
+│       ├── analyticsAdapter.js          # Maps FastAPI analytics responses to UI
 │       ├── dateFilters.js               # 7d / 30d / 90d window & delta helpers
+│       ├── focusInterruptionAnalytics.js
 │       ├── formatters.js
-│       └── navigation.js
+│       ├── navigation.js
+│       └── productivityInsights.js
 ├── package.json
 └── vite.config.js
 ```
@@ -81,4 +85,21 @@ frontend/
 
 ## Environment Variables
 
-- `VITE_API_BASE_URL` (optional, default: `http://localhost:8000/api/v1`) — FastAPI backend base URL used for health probing and future analytics integration.
+- `VITE_API_BASE_URL` (optional, default: `http://localhost:8000/api/v1`) — FastAPI backend base URL used for health probing and analytics integration.
+
+## Backend API Integration
+
+The centralized client in `src/services/api.js` integrates with the CogniStream FastAPI backend (`backend/` on `roshan`) and adapts responses via `src/utils/analyticsAdapter.js`:
+
+- `GET /health` — Backend liveness probe (`checkBackendAvailability`)
+- `GET /api/v1/analytics/summary` — `getAnalyticsSummary(filters)`
+- `GET /api/v1/analytics/developer/{developer_id}` — `getDeveloperAnalytics(developerId, filters)`
+- `GET /api/v1/analytics/focus` — `getFocusAnalytics(filters)`
+- `GET /api/v1/analytics/context-switching` — `getContextSwitchingAnalytics(filters)`
+- `GET /api/v1/analytics/interruptions` — `getInterruptionAnalytics(filters)`
+- `GET /api/v1/analytics/sessions` — `getCodingSessionsAnalytics(filters)`
+
+### Sample Data Mode & Error Handling
+
+- When the FastAPI backend is reachable, `fetchDashboardAnalytics()` queries the live analytics endpoints for the selected date window (`7d`, `30d`, `90d`).
+- When the backend is offline or an analytics request fails, the dashboard falls back to the deterministic 90-day preview dataset (`Sample Data Mode`), displays a status banner with a **Retry** button, and never fabricates unavailable metrics.

@@ -96,6 +96,7 @@ function DashboardPage({ data, loading, isUpdating = false, error, onRetry }) {
           isSampleData={isSampleData}
           rangeLabel={rangeLabel}
           dateWindowLabel={dateWindowLabel}
+          onRetry={onRetry}
         />
         {isUpdating && (
           <div>

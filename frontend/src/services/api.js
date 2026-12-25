@@ -1,3 +1,4 @@
+import { mapBackendAnalyticsToDashboard } from '../utils/analyticsAdapter';
 import {
   computeComparisonDelta,
   filterRecordsByDateRange,
@@ -85,6 +86,85 @@ async function requestJson(url, { signal, timeoutMs = DEFAULT_TIMEOUT_MS } = {})
       signal.removeEventListener('abort', onExternalAbort);
     }
   }
+}
+
+/**
+ * Build URL query string omitting null/undefined/empty values.
+ * @param {Record<string, string | number | undefined | null>} [filters]
+ */
+function buildQueryString(filters = {}) {
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      params.set(key, String(value));
+    }
+  });
+  const encoded = params.toString();
+  return encoded ? `?${encoded}` : '';
+}
+
+export function getAnalyticsSummary(filters = {}, options = {}) {
+  const query = buildQueryString({
+    developer_id: filters.developer_id,
+    source: filters.source,
+    start_date: filters.start_date,
+    end_date: filters.end_date,
+  });
+  return requestJson(`${API_BASE_URL}/analytics/summary${query}`, options);
+}
+
+export function getDeveloperAnalytics(developerId, filters = {}, options = {}) {
+  if (!developerId || !String(developerId).trim()) {
+    throw new ApiError('developerId is required.', { code: 'VALIDATION_ERROR' });
+  }
+  const query = buildQueryString({
+    source: filters.source,
+    start_date: filters.start_date,
+    end_date: filters.end_date,
+    limit: filters.limit,
+  });
+  return requestJson(
+    `${API_BASE_URL}/analytics/developer/${encodeURIComponent(developerId.trim())}${query}`,
+    options,
+  );
+}
+
+export function getFocusAnalytics(filters = {}, options = {}) {
+  const query = buildQueryString({
+    developer_id: filters.developer_id,
+    start_date: filters.start_date,
+    end_date: filters.end_date,
+  });
+  return requestJson(`${API_BASE_URL}/analytics/focus${query}`, options);
+}
+
+export function getContextSwitchingAnalytics(filters = {}, options = {}) {
+  const query = buildQueryString({
+    developer_id: filters.developer_id,
+    start_date: filters.start_date,
+    end_date: filters.end_date,
+  });
+  return requestJson(`${API_BASE_URL}/analytics/context-switching${query}`, options);
+}
+
+export function getInterruptionAnalytics(filters = {}, options = {}) {
+  const query = buildQueryString({
+    developer_id: filters.developer_id,
+    source: filters.source,
+    start_date: filters.start_date,
+    end_date: filters.end_date,
+  });
+  return requestJson(`${API_BASE_URL}/analytics/interruptions${query}`, options);
+}
+
+export function getCodingSessionsAnalytics(filters = {}, options = {}) {
+  const query = buildQueryString({
+    developer_id: filters.developer_id,
+    start_date: filters.start_date,
+    end_date: filters.end_date,
+    limit: filters.limit,
+  });
+  return requestJson(`${API_BASE_URL}/analytics/sessions${query}`, options);
 }
 
 /**
@@ -373,6 +453,60 @@ export async function fetchDashboardAnalytics(
   const rangeMeta = getDateRangeMeta(range);
   const backendHealth = await checkBackendAvailability({ signal });
 
+  let liveFallbackReason = backendHealth.reason;
+
+  if (backendHealth.reachable) {
+    try {
+      const end = new Date();
+      const start = new Date(end.getTime() - (rangeMeta.days - 1) * 86400000);
+      const filters = {
+        start_date: start.toISOString(),
+        end_date: end.toISOString(),
+      };
+      const reqOptions = { signal, timeoutMs: 3000 };
+
+      const [summary, focus, contextSwitching, interruptions, sessions] =
+        await Promise.all([
+          getAnalyticsSummary(filters, reqOptions),
+          getFocusAnalytics(filters, reqOptions),
+          getContextSwitchingAnalytics(filters, reqOptions),
+          getInterruptionAnalytics(filters, reqOptions),
+          getCodingSessionsAnalytics(filters, reqOptions),
+        ]);
+
+      let developerAnalytics = null;
+      if (summary?.active_developers?.length > 0) {
+        developerAnalytics = await getDeveloperAnalytics(
+          summary.active_developers[0],
+          filters,
+          reqOptions,
+        );
+      }
+
+      return mapBackendAnalyticsToDashboard({
+        summary,
+        focus,
+        contextSwitching,
+        interruptions,
+        sessions,
+        developerAnalytics,
+        rangeMeta,
+        dateWindowLabel: formatDateWindow(
+          rangeMeta.id,
+          end.toISOString().slice(0, 10),
+        ),
+        apiEndpoint: API_BASE_URL,
+        healthEndpoint: HEALTH_URL,
+      });
+    } catch (error) {
+      if (error?.name === 'AbortError' && signal?.aborted) {
+        throw error;
+      }
+      liveFallbackReason =
+        error?.message || 'Analytics API request failed; showing sample data.';
+    }
+  }
+
   const currentRecords = filterRecordsByDateRange(
     SAMPLE_DAILY_DATASET,
     rangeMeta.id,
@@ -462,7 +596,7 @@ export async function fetchDashboardAnalytics(
     apiEndpoint: API_BASE_URL,
     healthEndpoint: HEALTH_URL,
     connectedToBackend: backendHealth.reachable,
-    backendStatusMessage: backendHealth.reason,
+    backendStatusMessage: liveFallbackReason,
     isSampleData: true,
     hasData: currentAgg.hasData,
     dateWindowLabel: formatDateWindow(rangeMeta.id, SAMPLE_REFERENCE_DATE),

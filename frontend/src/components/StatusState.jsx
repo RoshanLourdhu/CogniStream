@@ -162,6 +162,7 @@ export function IntegrationUnavailableNotice({
   isSampleData,
   rangeLabel,
   dateWindowLabel,
+  onRetry,
 }) {
   if (!isSampleData && connectedToBackend) return null;
 
@@ -183,9 +184,21 @@ export function IntegrationUnavailableNotice({
             : ` — ${backendStatusMessage || 'Backend API unavailable.'}`}
         </span>
       </div>
-      <Badge color="amber" size="xs" className="shrink-0">
-        {connectedToBackend ? 'Endpoints Pending' : 'Backend Offline'}
-      </Badge>
+      <div className="flex items-center gap-2">
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-100 transition hover:bg-amber-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <RefreshCw className="h-3 w-3" aria-hidden="true" />
+            <span>Retry</span>
+          </button>
+        )}
+        <Badge color="amber" size="xs" className="shrink-0">
+          {connectedToBackend ? 'Endpoints Pending' : 'Backend Offline'}
+        </Badge>
+      </div>
     </div>
   );
 }
