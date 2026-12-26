@@ -3,16 +3,19 @@ import { LoadingState } from './components/StatusState';
 import { useDashboardData } from './hooks/useDashboardData';
 import DashboardLayout from './layouts/DashboardLayout';
 import { NAV_ITEMS } from './utils/navigation';
+import { loadSettings } from './utils/settingsStorage';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const DeveloperActivityPage = lazy(() => import('./pages/DeveloperActivityPage'));
 const FocusInterruptionPage = lazy(() => import('./pages/FocusInterruptionPage'));
+const IntegrationsPage = lazy(() => import('./pages/IntegrationsPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const SectionPlaceholderPage = lazy(() => import('./pages/SectionPlaceholderPage'));
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('overview');
   const { range, setRange, data, error, loading, isUpdating, refetch } =
-    useDashboardData('7d');
+    useDashboardData(() => loadSettings().defaultRange);
   const activeNavItem =
     NAV_ITEMS.find((item) => item.id === activeTab) || NAV_ITEMS[0];
 
@@ -53,6 +56,31 @@ export default function App() {
           isUpdating={isUpdating}
           error={error}
           onRetry={refetch}
+        />
+      );
+    }
+
+    if (activeTab === 'integrations') {
+      return (
+        <IntegrationsPage
+          apiEndpoint={data?.apiEndpoint || 'http://localhost:8000/api/v1'}
+          healthEndpoint={data?.healthEndpoint || 'http://localhost:8000/health'}
+          connectedToBackend={Boolean(data?.connectedToBackend)}
+          backendStatusMessage={data?.backendStatusMessage}
+          isSampleData={data?.isSampleData ?? true}
+          integrations={data?.activityAnalytics?.integrations || []}
+          onRefreshDashboard={refetch}
+        />
+      );
+    }
+
+    if (activeTab === 'settings') {
+      return (
+        <SettingsPage
+          apiEndpoint={data?.apiEndpoint || 'http://localhost:8000/api/v1'}
+          healthEndpoint={data?.healthEndpoint || 'http://localhost:8000/health'}
+          connectedToBackend={Boolean(data?.connectedToBackend)}
+          onApplyDefaultRange={setRange}
         />
       );
     }
