@@ -56,6 +56,12 @@ Each interruption has exactly one paired `idle_period`, and the two events refer
 
 The Week 2 additions do not change the 11-field top-level event schema, the allowed `source` values (`vscode_activitywatch`, `github`, `slack`, `jira`), the non-negative integer `duration_sec` contract, deterministic `event_id` generation for a fixed seed, or Jira's `metadata.context_switched` field. Regression tests in `simulator/tests/test_mock_api.py` cover `GET /events?source=` alias/normalization behavior for `vscode` (including whitespace and case normalization), `github`, empty strings, and invalid values.
 
+### Week 2 Dataset Integrity Checks
+
+`simulator/validate_data.py` checks that each `idle_period` has a non-empty `metadata.paired_event_id` identifying an existing non-idle event, and that the linked event points back to the idle event. A non-idle event with `paired_event_id` must likewise identify an idle event and link back. These reciprocal links make generated interruption/idle pairs symmetric and one-to-one; the validator does not separately require the paired event's `is_interruption` flag to be `true`, nor require every interruption to carry a pair ID.
+
+The validator also requires the dataset-wide `pr_opened` and `pr_merged` counts to be equal. Strict equality can fail in short-window generated runs that end with an in-flight PR (for example, `days=2, seed=99`). For Jira event types `issue_status_update` and `issue_blocker_flagged`, it requires `metadata.context_switched` to be a boolean.
+
 ## Mock API Endpoints (for Airflow)
 
 Start locally from the repository root (`CogniStream\CogniStream`):
@@ -106,12 +112,14 @@ python simulator/validate_data.py simulator/data/sample_events.json
 python -m unittest discover -s simulator/tests -v
 ~~~
 
+The suite contains 13 unit tests: 8 in `test_simulator.py` and 5 in `test_mock_api.py`. Week 2 validator tests cover missing, nonexistent, idle-target, and asymmetric pair IDs; unbalanced PR lifecycle counts; and missing or non-boolean Jira `context_switched` values. The generated-data validation test uses `days=2, seed=9` (a balanced run); the deterministic-ID repeatability test uses `days=2, seed=99`.
+
 ## Continuous Integration
 
 GitHub Actions workflow `.github/workflows/simulator-ci.yml` runs automatically on pushes to `sam` or `main` (and pull requests targeting `main`) that touch `simulator/**` or the workflow file itself. It installs `simulator/requirements.txt` and `httpx` on Python 3.13, runs the unit test suite, and validates `simulator/data/sample_events.json`.
 
 ## Current Limitations & Pending Integration
 
-- **Contract alignment pending:** Field names, `category` values, and response envelopes must be verified against Roshan's backend files (`backend/app/services/simulator_client.py`, `backend/app/services/event_normalizer.py`, and `backend/tests/test_simulator_integration.py`) on `origin/roshan` before modifying `schema.py`.
+- **Backend compatibility:** The latest verified `origin/roshan` commit is `09d5222`, still separate until merged by its owner. Earlier commits on that branch include `ecd268c`, whose `EVENT_TYPE_ALIAS_MAP` maps `active_coding` to `coding`, `idle_period` to `idle`, `issue_blocker_flagged` to `blocker`, and `pr_opened`/`pr_review`/`pr_merged` to `pull_request`; `b567719` uses `LowCardinality(String)` for ClickHouse `source`, `event_type`, and `category`. `09d5222` standardizes analytics API response contracts across routes, models, and services, with contract tests; the changed API models retain original `event_type` values. The latest verified `origin/navya` commit is `235f6a8`, also still separate until merged by its owner; it adds settings and integrations pages, app routing, and settings storage. The latest verified `origin/nisha` commit is `b009e41`; its commits add analytics metric validation and documentation, with no `simulator/` changes or explicit event-type allowlist. Its analytics processing does compare literal `coding` and `message` values, however, so `active_coding` is not recognized as coding by those routines unless normalized first. Week 2 simulator updates through `0d8b0d5` are merged into `main` at `b031c8d`.
 - **Event coverage:** The simulator emits the nine event types listed above, including idle periods, Jira blocker flags, and PR lifecycle events. Planned vs. unplanned switch flags remain future work.
 - **CI run verification:** Confirm the latest workflow run status in the repository's GitHub **Actions** tab after each push.
