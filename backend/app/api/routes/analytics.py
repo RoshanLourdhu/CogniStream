@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Path, Query, status
 
 from app.models.activity import ActivitySource, ErrorResponse
 from app.models.analytics import (
@@ -23,13 +23,22 @@ router = APIRouter(prefix="/analytics", tags=["Analytics"])
     response_model=ActivitySummaryResponse,
     status_code=status.HTTP_200_OK,
     summary="Get overall activity summary",
+    response_description="Descriptive activity summary (zeroed with has_data=false when empty).",
     responses={
-        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
-        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {
+            "model": ErrorResponse,
+            "description": "Invalid query parameter or start_date > end_date.",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "Persistence backend unavailable.",
+        },
     },
 )
 def get_activity_summary(
-    developer_id: str | None = Query(default=None, description="Filter by developer ID."),
+    developer_id: str | None = Query(
+        default=None, min_length=1, max_length=255, description="Filter by developer ID."
+    ),
     source: ActivitySource | None = Query(default=None, description="Filter by source."),
     start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
     end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
@@ -48,14 +57,26 @@ def get_activity_summary(
     response_model=DeveloperActivityAnalyticsResponse,
     status_code=status.HTTP_200_OK,
     summary="Get analytics for a specific developer",
+    response_description="Developer-specific activity distributions, daily aggregates, and timeline.",
     responses={
-        status.HTTP_404_NOT_FOUND: {"model": ErrorResponse},
-        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
-        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "No matching activity events found for developer_id.",
+        },
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {
+            "model": ErrorResponse,
+            "description": "Invalid developer_id, query parameter, or date range.",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "Persistence backend unavailable.",
+        },
     },
 )
 def get_developer_analytics(
-    developer_id: str,
+    developer_id: str = Path(
+        ..., min_length=1, max_length=255, description="Unique identifier of the developer."
+    ),
     source: ActivitySource | None = Query(default=None, description="Filter by source."),
     start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
     end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
@@ -76,13 +97,22 @@ def get_developer_analytics(
     response_model=FocusAnalyticsResponse,
     status_code=status.HTTP_200_OK,
     summary="Get focus and deep-work analytics",
+    response_description="Focus duration and ratio metrics with explicit pending_metrics.",
     responses={
-        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
-        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {
+            "model": ErrorResponse,
+            "description": "Invalid query parameter or start_date > end_date.",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "Persistence backend unavailable.",
+        },
     },
 )
 def get_focus_analytics(
-    developer_id: str | None = Query(default=None, description="Filter by developer ID."),
+    developer_id: str | None = Query(
+        default=None, min_length=1, max_length=255, description="Filter by developer ID."
+    ),
     start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
     end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
 ) -> FocusAnalyticsResponse:
@@ -99,13 +129,22 @@ def get_focus_analytics(
     response_model=ContextSwitchingAnalyticsResponse,
     status_code=status.HTTP_200_OK,
     summary="Get context-switching analytics",
+    response_description="Observed source and context-tag transitions with explicit pending_metrics.",
     responses={
-        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
-        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {
+            "model": ErrorResponse,
+            "description": "Invalid query parameter or start_date > end_date.",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "Persistence backend unavailable.",
+        },
     },
 )
 def get_context_switching_analytics(
-    developer_id: str | None = Query(default=None, description="Filter by developer ID."),
+    developer_id: str | None = Query(
+        default=None, min_length=1, max_length=255, description="Filter by developer ID."
+    ),
     start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
     end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
 ) -> ContextSwitchingAnalyticsResponse:
@@ -122,13 +161,22 @@ def get_context_switching_analytics(
     response_model=InterruptionAnalyticsResponse,
     status_code=status.HTTP_200_OK,
     summary="Get interruption analytics",
+    response_description="Interruption counts, source distribution, and daily trend.",
     responses={
-        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
-        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {
+            "model": ErrorResponse,
+            "description": "Invalid query parameter or start_date > end_date.",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "Persistence backend unavailable.",
+        },
     },
 )
 def get_interruption_analytics(
-    developer_id: str | None = Query(default=None, description="Filter by developer ID."),
+    developer_id: str | None = Query(
+        default=None, min_length=1, max_length=255, description="Filter by developer ID."
+    ),
     source: ActivitySource | None = Query(default=None, description="Filter by source."),
     start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
     end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
@@ -147,13 +195,22 @@ def get_interruption_analytics(
     response_model=CodingSessionsAnalyticsResponse,
     status_code=status.HTTP_200_OK,
     summary="Get developer coding session analytics",
+    response_description="Operationally identified coding sessions and active duration statistics.",
     responses={
-        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ErrorResponse},
-        status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse},
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {
+            "model": ErrorResponse,
+            "description": "Invalid query parameter or start_date > end_date.",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "Persistence backend unavailable.",
+        },
     },
 )
 def get_coding_sessions_analytics(
-    developer_id: str | None = Query(default=None, description="Filter by developer ID."),
+    developer_id: str | None = Query(
+        default=None, min_length=1, max_length=255, description="Filter by developer ID."
+    ),
     start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
     end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
     limit: int = Query(default=100, ge=1, le=1000, description="Max session details to return."),

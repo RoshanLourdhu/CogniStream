@@ -45,6 +45,7 @@ backend/
 │   ├── test_health.py
 │   ├── test_activities.py
 │   ├── test_analytics_api.py
+│   ├── test_analytics_contracts.py
 │   ├── test_clickhouse_persistence.py
 │   ├── test_coding_sessions.py
 │   ├── test_event_classification.py
@@ -336,6 +337,11 @@ Analytics endpoints compute real descriptive metrics directly from `ActivityRepo
 | `GET /api/v1/analytics/context-switching` | `developer_id`, `start_date`, `end_date` | Observed chronological `source` and `context_tag` transitions per developer and `context_switch_rate` |
 | `GET /api/v1/analytics/interruptions` | `developer_id`, `source`, `start_date`, `end_date` | Interruption count, `interruption_percentage` (`count * 100 / total`), duration, source breakdown, daily trend |
 | `GET /api/v1/analytics/sessions` | `developer_id`, `start_date`, `end_date`, `limit` | Operationally identified coding sessions, duration stats, developer counts, and daily breakdown |
+
+### Response Contract Guarantees
+
+- Every analytics response includes `has_data` (`bool`), `applied_filters` (`developer_id`, `source`, `start_date`, `end_date`), `storage_mode`, and field-level OpenAPI descriptions/constraints (non-negative counts/durations, `focus_ratio` in `[0.0, 1.0]`, `interruption_percentage` in `[0.0, 100.0]`).
+- Empty datasets return `200 OK` with `has_data: false` and zeroed aggregates on collection endpoints, and `404 Not Found` on `/api/v1/analytics/developer/{developer_id}`.
 
 ### Implemented vs. Planned Metrics & Date Filtering
 

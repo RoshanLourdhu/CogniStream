@@ -15,6 +15,7 @@ from app.core.exceptions import InvalidDateRangeError
 from app.models.activity import ActivitySource, DeveloperActivityEvent
 from app.models.analytics import (
     ActivitySummaryResponse,
+    AnalyticsAppliedFilters,
     CodingSessionDetail,
     CodingSessionsAnalyticsResponse,
     ContextSwitchingAnalyticsResponse,
@@ -186,6 +187,7 @@ class AnalyticsService:
             span_hours = 0.0
 
         return ActivitySummaryResponse(
+            has_data=len(events) > 0,
             total_events=len(events),
             active_developer_count=len(developers),
             active_developers=developers,
@@ -198,6 +200,12 @@ class AnalyticsService:
                 start_timestamp=start_ts,
                 end_timestamp=end_ts,
                 span_hours=span_hours,
+            ),
+            applied_filters=AnalyticsAppliedFilters(
+                developer_id=developer_id,
+                source=source.value if source else None,
+                start_date=_ensure_utc(start_date) if start_date else None,
+                end_date=_ensure_utc(end_date) if end_date else None,
             ),
             storage_mode=self.repository.storage_mode,
         )
@@ -268,6 +276,7 @@ class AnalyticsService:
         ]
 
         return DeveloperActivityAnalyticsResponse(
+            has_data=len(events) > 0,
             developer_id=cleaned_id,
             total_events=len(events),
             total_duration_sec=total_duration_sec,
@@ -276,6 +285,12 @@ class AnalyticsService:
             activity_type_distribution=dict(type_dist),
             daily_aggregates=daily_aggregates,
             timeline=timeline[:limit],
+            applied_filters=AnalyticsAppliedFilters(
+                developer_id=cleaned_id,
+                source=source.value if source else None,
+                start_date=_ensure_utc(start_date) if start_date else None,
+                end_date=_ensure_utc(end_date) if end_date else None,
+            ),
             storage_mode=self.repository.storage_mode,
         )
 
@@ -299,6 +314,7 @@ class AnalyticsService:
         total_count = len(events)
 
         return FocusAnalyticsResponse(
+            has_data=total_count > 0,
             total_events=total_count,
             focus_event_count=focus_count,
             deep_work_duration_sec=deep_work_sec,
@@ -312,6 +328,11 @@ class AnalyticsService:
                 "flow_state_stability_estimate",
             ],
             note="Computed from stored focus/deep_work events; advanced Polars flow formulas remain pending.",
+            applied_filters=AnalyticsAppliedFilters(
+                developer_id=developer_id,
+                start_date=_ensure_utc(start_date) if start_date else None,
+                end_date=_ensure_utc(end_date) if end_date else None,
+            ),
             storage_mode=self.repository.storage_mode,
         )
 
@@ -352,6 +373,7 @@ class AnalyticsService:
 
         total_count = len(events)
         return ContextSwitchingAnalyticsResponse(
+            has_data=total_count > 0,
             total_events=total_count,
             observed_source_switches=source_switches,
             observed_context_tag_switches=tag_switches,
@@ -363,6 +385,11 @@ class AnalyticsService:
                 "unplanned_switching_ratio",
             ],
             note="Observed chronological source and context_tag transitions; latency metrics remain pending.",
+            applied_filters=AnalyticsAppliedFilters(
+                developer_id=developer_id,
+                start_date=_ensure_utc(start_date) if start_date else None,
+                end_date=_ensure_utc(end_date) if end_date else None,
+            ),
             storage_mode=self.repository.storage_mode,
         )
 
@@ -405,6 +432,7 @@ class AnalyticsService:
         ]
 
         return InterruptionAnalyticsResponse(
+            has_data=total_count > 0,
             total_events=total_count,
             interruption_count=interruption_count,
             interruption_percentage=(
@@ -416,6 +444,12 @@ class AnalyticsService:
             interruption_duration_minutes=round(interruption_duration_sec / 60.0, 2),
             interruptions_by_source=dict(interruptions_by_source),
             daily_interruption_trend=trend,
+            applied_filters=AnalyticsAppliedFilters(
+                developer_id=developer_id,
+                source=source.value if source else None,
+                start_date=_ensure_utc(start_date) if start_date else None,
+                end_date=_ensure_utc(end_date) if end_date else None,
+            ),
             storage_mode=self.repository.storage_mode,
         )
 
@@ -533,6 +567,7 @@ class AnalyticsService:
         ]
 
         return CodingSessionsAnalyticsResponse(
+            has_data=total_sessions > 0,
             session_definition=(
                 "Operationally identified sequence of eligible uninterrupted coding "
                 "events per developer where inactivity gaps do not exceed the threshold "
@@ -559,6 +594,11 @@ class AnalyticsService:
             daily_session_count=dict(sorted(daily_counts.items())),
             daily_coding_duration=daily_coding_duration,
             sessions=identified_sessions[:limit],
+            applied_filters=AnalyticsAppliedFilters(
+                developer_id=developer_id,
+                start_date=_ensure_utc(start_date) if start_date else None,
+                end_date=_ensure_utc(end_date) if end_date else None,
+            ),
             storage_mode=self.repository.storage_mode,
         )
 
