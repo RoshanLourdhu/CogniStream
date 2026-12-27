@@ -21,6 +21,7 @@ backend/
 │   ├── core/
 │   │   ├── __init__.py
 │   │   ├── config.py              # Environment-backed application settings
+│   │   ├── contracts.py           # Cross-component data contract validators
 │   │   ├── event_classification.py # Canonical event-type mapping contract
 │   │   └── exceptions.py          # Domain exceptions & global error handlers
 │   ├── db/
@@ -48,6 +49,7 @@ backend/
 │   ├── test_analytics_contracts.py
 │   ├── test_clickhouse_persistence.py
 │   ├── test_coding_sessions.py
+│   ├── test_cross_component_contracts.py
 │   ├── test_event_classification.py
 │   ├── test_repository_persistence.py
 │   └── test_simulator_integration.py
@@ -372,3 +374,11 @@ To keep Sam's simulator (`origin/sam`), Roshan's FastAPI backend, and Nisha's Po
   - `pull_request`, `pull_request_opened`, `pr_opened`, `pr_review`, `pr_merged` -> `pull_request`
   - Unknown, empty, or missing `event_type` values -> `other`
 - **Original Preservation & Storage Compatibility:** `event_normalizer.py` preserves `event_type` and stores `canonical_event_type` and `original_event_type` in `activity_details` (which serializes into ClickHouse `metadata` JSON without requiring any database schema migration). Historical stored events are classified on the fly.
+
+## Cross-Component Integration Reference (`app/core/contracts.py`)
+
+| Boundary | Status | Contract Notes |
+|---|---|---|
+| **Sam (`origin/sam`) -> Backend** | **Implemented** | `validate_simulator_event_contract()` validates all 9 simulator event types (`active_coding`, `idle_period`, `git_commit`, `pr_*`, `slack_message_thread`, `issue_*`), normalizes `vscode_activitywatch -> vscode`, preserves `paired_event_id` and metadata, and maps unknown types to `other`. |
+| **Backend -> Nisha (`origin/nisha`)** | **Partial** | `cognistream.activity_events` SQL schema and `coding`/`active_coding` canonical classification are aligned. Integration gap: backend `/analytics/context-switching` counts `source`/`context_tag` transitions, whereas Nisha's Polars module counts `category` transitions (`analytics/src/clickhouse_connection.py` remains pending). |
+| **Backend -> Navya (`origin/navya`)** | **Implemented** | `validate_analytics_response_contract()` validates all 6 `/api/v1/analytics/*` responses consumed by `frontend/src/utils/analyticsAdapter.js`. Pending metrics (`focus_fragmentation_index`, `flow_state_stability_estimate`, `task_resumption_latency`, `unplanned_switching_ratio`) remain explicitly listed rather than fabricated. |
