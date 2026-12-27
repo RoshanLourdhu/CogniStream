@@ -60,7 +60,7 @@ The Week 2 additions do not change the 11-field top-level event schema, the allo
 
 `simulator/validate_data.py` checks that each `idle_period` has a non-empty `metadata.paired_event_id` identifying an existing non-idle event, and that the linked event points back to the idle event. A non-idle event with `paired_event_id` must likewise identify an idle event and link back. These reciprocal links make generated interruption/idle pairs symmetric and one-to-one; the validator does not separately require the paired event's `is_interruption` flag to be `true`, nor require every interruption to carry a pair ID.
 
-The validator also requires the dataset-wide `pr_opened` and `pr_merged` counts to be equal. Strict equality can fail in short-window generated runs that end with an in-flight PR (for example, `days=2, seed=99`). For Jira event types `issue_status_update` and `issue_blocker_flagged`, it requires `metadata.context_switched` to be a boolean.
+By default, the validator allows in-flight PRs and requires `pr_merged` to be less than or equal to `pr_opened`; it fails with both counts if there are more merges than openings. Pass `--strict-pr-balance` to require equal dataset-wide `pr_opened` and `pr_merged` counts. For Jira event types `issue_status_update` and `issue_blocker_flagged`, it requires `metadata.context_switched` to be a boolean.
 
 ## Mock API Endpoints (for Airflow)
 
@@ -112,7 +112,7 @@ python simulator/validate_data.py simulator/data/sample_events.json
 python -m unittest discover -s simulator/tests -v
 ~~~
 
-The suite contains 13 unit tests: 8 in `test_simulator.py` and 5 in `test_mock_api.py`. Week 2 validator tests cover missing, nonexistent, idle-target, and asymmetric pair IDs; unbalanced PR lifecycle counts; and missing or non-boolean Jira `context_switched` values. The generated-data validation test uses `days=2, seed=9` (a balanced run); the deterministic-ID repeatability test uses `days=2, seed=99`.
+The suite contains 15 unit tests: 10 in `test_simulator.py` and 5 in `test_mock_api.py`. Week 2 validator tests cover missing, nonexistent, idle-target, and asymmetric pair IDs; default and strict PR balance rules; and missing or non-boolean Jira `context_switched` values. The generated-data validation test uses `days=2, seed=9`; the default PR balance test also verifies that `days=2, seed=99` validates despite an in-flight PR.
 
 ## Continuous Integration
 

@@ -93,11 +93,42 @@ class TestCogniStreamSimulator(unittest.TestCase):
                 errors, _ = validate_events(events)
                 self.assertTrue(errors)
 
-    def test_pr_opened_and_merged_counts_must_balance(self):
-        errors, _ = validate_events([
+    def test_pr_balance_default_allows_in_flight_prs(self):
+        events = [
+            self.make_event("opened-1", "pr_opened"),
+            self.make_event("opened-2", "pr_opened"),
+            self.make_event("merged-1", "pr_merged"),
+        ]
+        errors, _ = validate_events(events, strict_pr_balance=False)
+        self.assertEqual(errors, [])
+        self.assertEqual(validate_events(build_dataset(days=2, seed=99))[0], [])
+
+    def test_pr_balance_default_rejects_more_merges_than_openings(self):
+        events = [
             self.make_event("opened", "pr_opened"),
-        ])
-        self.assertTrue(any("unbalanced PR lifecycle counts" in error for error in errors))
+            self.make_event("merged-1", "pr_merged"),
+            self.make_event("merged-2", "pr_merged"),
+        ]
+        errors, _ = validate_events(events, strict_pr_balance=False)
+        self.assertTrue(
+            any("pr_merged cannot exceed pr_opened" in error for error in errors)
+        )
+
+    def test_strict_pr_balance_requires_equal_counts(self):
+        unbalanced_events = [
+            self.make_event("opened", "pr_opened"),
+        ]
+        errors, _ = validate_events(unbalanced_events, strict_pr_balance=True)
+        self.assertTrue(
+            any("1 pr_opened vs 0 pr_merged" in error for error in errors)
+        )
+
+        balanced_events = [
+            self.make_event("opened", "pr_opened"),
+            self.make_event("merged", "pr_merged"),
+        ]
+        errors, _ = validate_events(balanced_events, strict_pr_balance=True)
+        self.assertEqual(errors, [])
 
     def test_jira_events_require_boolean_context_switched_metadata(self):
         cases = [
