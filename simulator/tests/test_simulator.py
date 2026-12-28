@@ -170,3 +170,41 @@ class TestCogniStreamSimulator(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestContextSwitchTypeValidation(unittest.TestCase):
+    def _make_jira_event(self, event_type, switched, switch_type=None, include_key=False):
+        import copy
+
+        sample = build_dataset(days=14, seed=9)
+        base = next(e for e in sample if e.get("event_type") == event_type)
+        event = copy.deepcopy(base)
+        event["event_id"] = f"evt-ctx-{event_type}"
+        event["metadata"].pop("paired_event_id", None)
+        event["metadata"]["context_switched"] = switched
+        if include_key:
+            event["metadata"]["context_switch_type"] = switch_type
+        else:
+            event["metadata"].pop("context_switch_type", None)
+        return event
+
+    def test_valid_planned_and_unplanned_context_switch_types(self):
+        planned = self._make_jira_event("issue_status_update", True, "planned", True)
+        unplanned = self._make_jira_event("issue_blocker_flagged", True, "unplanned", True)
+        unplanned["timestamp"] = planned["timestamp"]
+        errors, _ = validate_events([planned, unplanned])
+        self.assertEqual(errors, [])
+
+    def test_missing_or_invalid_context_switch_type_fails(self):
+        missing = self._make_jira_event("issue_status_update", True, include_key=False)
+        errors, _ = validate_events([missing])
+        self.assertTrue(any("missing/invalid metadata.context_switch_type" in e for e in errors))
+
+        invalid = self._make_jira_event("issue_blocker_flagged", True, "adhoc", True)
+        errors, _ = validate_events([invalid])
+        self.assertTrue(any("missing/invalid metadata.context_switch_type" in e for e in errors))
+
+    def test_unexpected_context_switch_type_when_not_switched_fails(self):
+        event = self._make_jira_event("issue_status_update", False, "planned", True)
+        errors, _ = validate_events([event])
+        self.assertTrue(any("unexpected metadata.context_switch_type" in e for e in errors))

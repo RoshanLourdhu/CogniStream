@@ -388,7 +388,8 @@
       "ticket_key": "CS-101",
       "context_switched": true,
       "blocker_reason": "Awaiting clarification",
-      "paired_event_id": "21df306f-8a0b-4c33-b6d8-393a7c441fe7"
+      "paired_event_id": "21df306f-8a0b-4c33-b6d8-393a7c441fe7",
+      "context_switch_type": "unplanned"
     }
   },
   {
@@ -660,7 +661,8 @@
       "ticket_key": "CS-102",
       "context_switched": true,
       "blocker_reason": "Dependency unavailable",
-      "paired_event_id": "60141de9-f54a-40a2-a874-66d7ad66a1bd"
+      "paired_event_id": "60141de9-f54a-40a2-a874-66d7ad66a1bd",
+      "context_switch_type": "unplanned"
     }
   },
   {
@@ -726,7 +728,8 @@
       "ticket_key": "CS-105",
       "context_switched": true,
       "transition": "Comment Added",
-      "paired_event_id": "ce3714af-99b4-4350-af2b-99b4d9acd158"
+      "paired_event_id": "ce3714af-99b4-4350-af2b-99b4d9acd158",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -981,7 +984,8 @@
       "ticket_key": "CS-103",
       "context_switched": true,
       "transition": "To Do -> In Progress",
-      "paired_event_id": "bc67f831-cbc8-4759-b5b7-8cc7e6b3c944"
+      "paired_event_id": "bc67f831-cbc8-4759-b5b7-8cc7e6b3c944",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -1796,7 +1800,8 @@
       "ticket_key": "CS-102",
       "context_switched": true,
       "transition": "In Progress -> Review",
-      "paired_event_id": "735435ea-6894-4b8d-80af-5b3a2812859a"
+      "paired_event_id": "735435ea-6894-4b8d-80af-5b3a2812859a",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -1814,7 +1819,8 @@
       "ticket_key": "CS-103",
       "context_switched": true,
       "blocker_reason": "Dependency unavailable",
-      "paired_event_id": "8da01097-be0f-451b-9b66-b5a9e3c43657"
+      "paired_event_id": "8da01097-be0f-451b-9b66-b5a9e3c43657",
+      "context_switch_type": "unplanned"
     }
   },
   {
@@ -2050,7 +2056,8 @@
       "ticket_key": "CS-102",
       "context_switched": true,
       "transition": "In Progress -> Review",
-      "paired_event_id": "14a0bccb-8a47-4a87-a49d-681d51d87c64"
+      "paired_event_id": "14a0bccb-8a47-4a87-a49d-681d51d87c64",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -2441,7 +2448,8 @@
       "ticket_key": "CS-103",
       "context_switched": true,
       "transition": "Comment Added",
-      "paired_event_id": "7c93f6cc-97d7-4560-adb1-4670ad9fb00d"
+      "paired_event_id": "7c93f6cc-97d7-4560-adb1-4670ad9fb00d",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -2525,7 +2533,8 @@
       "ticket_key": "CS-101",
       "context_switched": true,
       "blocker_reason": "Build failure",
-      "paired_event_id": "c268283e-e32f-4e63-b7fd-dd71a075e927"
+      "paired_event_id": "c268283e-e32f-4e63-b7fd-dd71a075e927",
+      "context_switch_type": "unplanned"
     }
   },
   {
@@ -2843,7 +2852,8 @@
       "ticket_key": "CS-104",
       "context_switched": true,
       "blocker_reason": "Build failure",
-      "paired_event_id": "9fe0a8c7-fc8d-4b93-a2a2-e91fa49b1cd9"
+      "paired_event_id": "9fe0a8c7-fc8d-4b93-a2a2-e91fa49b1cd9",
+      "context_switch_type": "unplanned"
     }
   },
   {
@@ -3315,7 +3325,8 @@
       "ticket_key": "CS-105",
       "context_switched": true,
       "transition": "Comment Added",
-      "paired_event_id": "36d55494-f37f-450d-ae25-b5ee4f11d8dc"
+      "paired_event_id": "36d55494-f37f-450d-ae25-b5ee4f11d8dc",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -3384,7 +3395,8 @@
       "ticket_key": "CS-102",
       "context_switched": true,
       "blocker_reason": "Dependency unavailable",
-      "paired_event_id": "d5ca69ab-8a2e-4a93-8558-0bb281f7f3fb"
+      "paired_event_id": "d5ca69ab-8a2e-4a93-8558-0bb281f7f3fb",
+      "context_switch_type": "unplanned"
     }
   },
   {
@@ -3591,7 +3603,8 @@
       "ticket_key": "CS-104",
       "context_switched": true,
       "transition": "To Do -> In Progress",
-      "paired_event_id": "331f63fb-d11f-48c0-a97c-a4fff75d599f"
+      "paired_event_id": "331f63fb-d11f-48c0-a97c-a4fff75d599f",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -3639,7 +3652,8 @@
       "ticket_key": "CS-103",
       "context_switched": true,
       "transition": "In Progress -> Review",
-      "paired_event_id": "d69d42f1-ae4c-44ff-a8c0-1f05c478f6f1"
+      "paired_event_id": "d69d42f1-ae4c-44ff-a8c0-1f05c478f6f1",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -3726,7 +3740,8 @@
       "ticket_key": "CS-102",
       "context_switched": true,
       "transition": "In Progress -> Review",
-      "paired_event_id": "50032b35-1857-4baf-bac7-e2b96a7e4c36"
+      "paired_event_id": "50032b35-1857-4baf-bac7-e2b96a7e4c36",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -4540,7 +4555,8 @@
       "ticket_key": "CS-103",
       "context_switched": true,
       "transition": "To Do -> In Progress",
-      "paired_event_id": "a487eeab-accb-461a-9d13-23639f294a8b"
+      "paired_event_id": "a487eeab-accb-461a-9d13-23639f294a8b",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -4695,7 +4711,8 @@
       "ticket_key": "CS-104",
       "context_switched": true,
       "transition": "To Do -> In Progress",
-      "paired_event_id": "e95f176c-deba-4186-ba10-82170ad7c9a2"
+      "paired_event_id": "e95f176c-deba-4186-ba10-82170ad7c9a2",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -5372,7 +5389,8 @@
       "ticket_key": "CS-104",
       "context_switched": true,
       "transition": "To Do -> In Progress",
-      "paired_event_id": "f6d22a7b-aec7-4a82-948b-4376602a4e57"
+      "paired_event_id": "f6d22a7b-aec7-4a82-948b-4376602a4e57",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -5474,7 +5492,8 @@
       "ticket_key": "CS-101",
       "context_switched": true,
       "blocker_reason": "Dependency unavailable",
-      "paired_event_id": "d61169a1-ff46-46bf-894d-916deb6d2fed"
+      "paired_event_id": "d61169a1-ff46-46bf-894d-916deb6d2fed",
+      "context_switch_type": "unplanned"
     }
   },
   {
@@ -5711,7 +5730,8 @@
       "ticket_key": "CS-105",
       "context_switched": true,
       "transition": "In Progress -> Review",
-      "paired_event_id": "b99b2b5a-e00d-449d-affa-20023040413c"
+      "paired_event_id": "b99b2b5a-e00d-449d-affa-20023040413c",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -6002,7 +6022,8 @@
       "ticket_key": "CS-101",
       "context_switched": true,
       "transition": "To Do -> In Progress",
-      "paired_event_id": "eba742d2-9c89-4374-8664-95a780773e33"
+      "paired_event_id": "eba742d2-9c89-4374-8664-95a780773e33",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -6189,7 +6210,8 @@
       "ticket_key": "CS-103",
       "context_switched": true,
       "transition": "Comment Added",
-      "paired_event_id": "afa28559-67c9-4204-a8e3-33b64e8adc4b"
+      "paired_event_id": "afa28559-67c9-4204-a8e3-33b64e8adc4b",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -6412,7 +6434,8 @@
       "ticket_key": "CS-105",
       "context_switched": true,
       "transition": "Comment Added",
-      "paired_event_id": "c9230c64-c006-4b5b-b678-39b222b5f457"
+      "paired_event_id": "c9230c64-c006-4b5b-b678-39b222b5f457",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -6772,7 +6795,8 @@
       "ticket_key": "CS-105",
       "context_switched": true,
       "transition": "In Progress -> Review",
-      "paired_event_id": "30a5648e-efe9-43d0-b639-08bf03ece8ff"
+      "paired_event_id": "30a5648e-efe9-43d0-b639-08bf03ece8ff",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -6977,7 +7001,8 @@
       "ticket_key": "CS-104",
       "context_switched": true,
       "blocker_reason": "Build failure",
-      "paired_event_id": "042b03ca-75a7-4686-9632-1d31c8acffcf"
+      "paired_event_id": "042b03ca-75a7-4686-9632-1d31c8acffcf",
+      "context_switch_type": "unplanned"
     }
   },
   {
@@ -7242,7 +7267,8 @@
       "ticket_key": "CS-102",
       "context_switched": true,
       "transition": "In Progress -> Review",
-      "paired_event_id": "255bfc1c-7e3d-4ee4-84b6-4ec14d16f049"
+      "paired_event_id": "255bfc1c-7e3d-4ee4-84b6-4ec14d16f049",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -7260,7 +7286,8 @@
       "ticket_key": "CS-101",
       "context_switched": true,
       "transition": "Comment Added",
-      "paired_event_id": "3bf0d9c1-c156-4501-b30e-96e8b9da5f8c"
+      "paired_event_id": "3bf0d9c1-c156-4501-b30e-96e8b9da5f8c",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -7801,7 +7828,8 @@
       "ticket_key": "CS-104",
       "context_switched": true,
       "blocker_reason": "Build failure",
-      "paired_event_id": "23a13e20-7fd2-45ee-ac48-436668bd80d7"
+      "paired_event_id": "23a13e20-7fd2-45ee-ac48-436668bd80d7",
+      "context_switch_type": "unplanned"
     }
   },
   {
@@ -8412,7 +8440,8 @@
       "ticket_key": "CS-101",
       "context_switched": true,
       "transition": "Comment Added",
-      "paired_event_id": "5d2d904f-78c5-4073-8bc5-72073e9aec86"
+      "paired_event_id": "5d2d904f-78c5-4073-8bc5-72073e9aec86",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -8580,7 +8609,8 @@
       "ticket_key": "CS-101",
       "context_switched": true,
       "transition": "To Do -> In Progress",
-      "paired_event_id": "5989dd6c-8d24-44f9-963d-c8bf797e3984"
+      "paired_event_id": "5989dd6c-8d24-44f9-963d-c8bf797e3984",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -9173,7 +9203,8 @@
       "ticket_key": "CS-105",
       "context_switched": true,
       "transition": "Comment Added",
-      "paired_event_id": "2acb4fbd-fbff-4a7d-b2f5-b1762c41cbd3"
+      "paired_event_id": "2acb4fbd-fbff-4a7d-b2f5-b1762c41cbd3",
+      "context_switch_type": "planned"
     }
   },
   {
@@ -9634,7 +9665,8 @@
       "ticket_key": "CS-103",
       "context_switched": true,
       "blocker_reason": "Build failure",
-      "paired_event_id": "85c69fbf-966b-42ea-9f80-b96bb34e356a"
+      "paired_event_id": "85c69fbf-966b-42ea-9f80-b96bb34e356a",
+      "context_switch_type": "unplanned"
     }
   },
   {
@@ -10149,7 +10181,8 @@
       "ticket_key": "CS-104",
       "context_switched": true,
       "transition": "In Progress -> Review",
-      "paired_event_id": "2120bfba-1689-40b8-879d-db62c37944c1"
+      "paired_event_id": "2120bfba-1689-40b8-879d-db62c37944c1",
+      "context_switch_type": "planned"
     }
   },
   {
