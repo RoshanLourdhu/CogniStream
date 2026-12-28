@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import settings
 from app.db.clickhouse import ClickHouseConnectionManager, clickhouse_manager
+from app.services.activity_service import activity_service
 
 router = APIRouter(tags=["Health"])
 
@@ -42,6 +43,14 @@ def readiness_check(
         "timestamp": timestamp,
     }
 
+    ingestion_meta = {
+        "repository": activity_service.repository.storage_mode,
+        "simulator": {
+            "configured": bool(settings.simulator_base_url),
+            "status": "not_probed",
+        },
+    }
+
     if not manager.enabled:
         return {
             "status": "ready",
@@ -50,6 +59,10 @@ def readiness_check(
                 "backend": "in_memory",
                 "status": "ready",
                 "enabled": False,
+            },
+            "ingestion": {
+                "status": "ready",
+                **ingestion_meta,
             },
         }
 
@@ -70,6 +83,10 @@ def readiness_check(
                     "enabled": True,
                     "detail": "ClickHouse database is unavailable.",
                 },
+                "ingestion": {
+                    "status": "degraded",
+                    **ingestion_meta,
+                },
             },
         )
 
@@ -83,5 +100,9 @@ def readiness_check(
             "enabled": True,
             "database": db_meta.get("database"),
             "table": db_meta.get("table"),
+        },
+        "ingestion": {
+            "status": "ready",
+            **ingestion_meta,
         },
     }

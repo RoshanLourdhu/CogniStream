@@ -47,6 +47,7 @@ backend/
 │   ├── test_activities.py
 │   ├── test_analytics_api.py
 │   ├── test_analytics_contracts.py
+│   ├── test_batch_ingestion.py
 │   ├── test_clickhouse_persistence.py
 │   ├── test_coding_sessions.py
 │   ├── test_cross_component_contracts.py
@@ -175,6 +176,13 @@ Supported `source` values: `github`, `slack`, `jira`, `vscode`.
 
 ### `GET /api/v1/activities`
 Returns all developer activity events received during the current application session (`storage_mode: "in-memory (session-only)"`).
+
+### `POST /api/v1/activities/batch`
+Validates, normalizes (supporting both API and simulator payloads), deduplicates, and ingests a batch of events, returning a `BatchIngestResponse` observability summary (`batch_id`, `status`: `completed` | `empty` | `partial_success` | `failed`, `total_received`, `accepted`, `duplicates`, `rejected`, `failed`, `processing_time_ms`, and per-item `failures`). Persistence failures never claim events were accepted.
+
+### `GET /health` vs. `GET /health/ready`
+- `GET /health`: Pure liveness probe (`200 OK`) independent of database/simulator state.
+- `GET /health/ready`: Readiness probe reporting `database` connectivity (`in_memory` or `clickhouse`, returning `503` when ClickHouse is enabled and unreachable) plus `ingestion` visibility (`repository` mode and non-blocking `simulator` configuration status).
 
 ## Validation & Duplicate Detection
 

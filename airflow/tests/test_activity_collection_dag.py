@@ -277,3 +277,21 @@ def test_report_ingestion_summary_from_xcom() -> None:
     assert report["duplicate_count"] == 1
     assert report["rejected_count"] == 2
     assert report["failed_count"] == 0
+
+
+@pytest.mark.parametrize(
+    ("summary_input", "expected_status"),
+    [
+        ({"accepted_count": 3, "duplicate_count": 0, "rejected_count": 0, "failed_count": 0}, "success"),
+        ({"accepted_count": 0, "duplicate_count": 0, "rejected_count": 0, "failed_count": 0}, "empty"),
+        ({"accepted_count": 2, "duplicate_count": 0, "rejected_count": 1, "failed_count": 0}, "partial_success"),
+        ({"accepted_count": 0, "duplicate_count": 0, "rejected_count": 2, "failed_count": 1}, "failed"),
+    ],
+)
+def test_report_ingestion_summary_distinguishes_run_outcomes(
+    summary_input: dict[str, int],
+    expected_status: str,
+) -> None:
+    """Summary task should classify runs as success, empty, partial_success, or failed."""
+    report = dag_module.report_ingestion_summary(submission_summary=summary_input)
+    assert report["ingestion_status"] == expected_status

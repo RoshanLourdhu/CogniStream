@@ -156,3 +156,60 @@ class ErrorResponse(BaseModel):
     """Top-level error response envelope."""
 
     error: ErrorDetail
+
+
+class BatchActivityRequest(BaseModel):
+    """Request payload for ingesting a batch of developer activity events."""
+
+    events: list[dict[str, Any]] = Field(
+        ...,
+        description="List of activity events (API or simulator format) to ingest.",
+    )
+
+
+class BatchItemFailure(BaseModel):
+    """Per-item failure detail recorded during batch ingestion."""
+
+    index: int = Field(..., ge=0, description="Zero-based index in the submitted batch.")
+    event_id: str | None = Field(
+        default=None,
+        description="Event identifier when extractable from the raw payload.",
+    )
+    category: str = Field(
+        ...,
+        description="Failure category ('rejected' for validation errors, 'failed' for persistence errors).",
+    )
+    reason: str = Field(..., description="Safe human-readable error summary.")
+
+
+class BatchIngestResponse(BaseModel):
+    """Structured observability summary returned for batch ingestion."""
+
+    batch_id: str = Field(..., description="Unique identifier for this batch execution.")
+    status: str = Field(
+        ...,
+        description="Overall batch status: completed, empty, partial_success, or failed.",
+    )
+    total_received: int = Field(..., ge=0, description="Total events in the batch.")
+    accepted: int = Field(..., ge=0, description="Newly persisted events.")
+    duplicates: int = Field(..., ge=0, description="Skipped duplicate events.")
+    rejected: int = Field(..., ge=0, description="Events rejected during validation/normalization.")
+    failed: int = Field(..., ge=0, description="Valid events that failed persistence.")
+    processing_time_ms: float = Field(
+        ...,
+        ge=0.0,
+        description="Elapsed batch processing duration in milliseconds.",
+    )
+    storage_mode: str = Field(..., description="Active repository storage mode.")
+    accepted_event_ids: list[str] = Field(
+        default_factory=list,
+        description="Event IDs persisted in this batch.",
+    )
+    duplicate_event_ids: list[str] = Field(
+        default_factory=list,
+        description="Event IDs skipped as duplicates.",
+    )
+    failures: list[BatchItemFailure] = Field(
+        default_factory=list,
+        description="Per-item rejection or persistence failure details.",
+    )

@@ -211,13 +211,30 @@ def report_ingestion_summary(
         )
     submission_summary = submission_summary or {}
 
+    accepted_count = int(submission_summary.get("accepted_count", 0))
+    duplicate_count = int(submission_summary.get("duplicate_count", 0))
+    rejected_count = int(submission_summary.get("rejected_count", 0))
+    failed_count = int(submission_summary.get("failed_count", 0))
+    total_processed = accepted_count + duplicate_count + rejected_count + failed_count
+
+    if total_processed == 0:
+        ingestion_status = "empty"
+    elif rejected_count == 0 and failed_count == 0:
+        ingestion_status = "success"
+    elif accepted_count > 0 or duplicate_count > 0:
+        ingestion_status = "partial_success"
+    else:
+        ingestion_status = "failed"
+
     report = {
         "dag_id": DAG_ID,
+        "ingestion_status": ingestion_status,
         "reported_at_utc": datetime.now(timezone.utc).isoformat(),
-        "accepted_count": int(submission_summary.get("accepted_count", 0)),
-        "duplicate_count": int(submission_summary.get("duplicate_count", 0)),
-        "rejected_count": int(submission_summary.get("rejected_count", 0)),
-        "failed_count": int(submission_summary.get("failed_count", 0)),
+        "total_processed": total_processed,
+        "accepted_count": accepted_count,
+        "duplicate_count": duplicate_count,
+        "rejected_count": rejected_count,
+        "failed_count": failed_count,
     }
     logger.info("CogniStream ingestion summary: %s", report)
     return report

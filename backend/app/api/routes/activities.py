@@ -6,6 +6,8 @@ from app.models.activity import (
     ActivityIngestResponse,
     ActivityListResponse,
     ActivitySource,
+    BatchActivityRequest,
+    BatchIngestResponse,
     DeveloperActivityEvent,
     ErrorResponse,
 )
@@ -41,6 +43,27 @@ router = APIRouter(prefix="/activities", tags=["Activities"])
 def ingest_activity(event: DeveloperActivityEvent) -> ActivityIngestResponse:
     """Validate and accept a developer activity event."""
     return activity_service.ingest_activity(event)
+
+
+@router.post(
+    "/batch",
+    response_model=BatchIngestResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Ingest a batch of developer activity events",
+    responses={
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {
+            "model": ErrorResponse,
+            "description": "Invalid batch request envelope.",
+        },
+        status.HTTP_500_INTERNAL_SERVER_ERROR: {
+            "model": ErrorResponse,
+            "description": "Unexpected internal server error.",
+        },
+    },
+)
+def ingest_activity_batch(payload: BatchActivityRequest) -> BatchIngestResponse:
+    """Validate, normalize, deduplicate, and ingest a batch of events with observability metrics."""
+    return activity_service.ingest_activity_batch(payload.events)
 
 
 @router.get(
