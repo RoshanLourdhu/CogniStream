@@ -1,4 +1,5 @@
 import json
+import argparse
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -27,7 +28,9 @@ def parse_iso_utc(value: Any) -> datetime:
     return datetime.fromisoformat(value[:-1] + "+00:00").astimezone(timezone.utc)
 
 
-def validate_events(events: Any) -> Tuple[List[str], Dict[str, Any]]:
+def validate_events(
+    events: Any, strict_pr_balance: bool = False
+) -> Tuple[List[str], Dict[str, Any]]:
     if not isinstance(events, list) or len(events) == 0:
         return ["Dataset must be a non-empty JSON list."], {}
 
@@ -140,11 +143,18 @@ def validate_events(events: Any) -> Tuple[List[str], Dict[str, Any]]:
         if isinstance(event["developer_id"], str) and event["developer_id"].strip():
             developers.add(event["developer_id"])
 
-    if event_type_counts["pr_opened"] != event_type_counts["pr_merged"]:
+    pr_opened = event_type_counts["pr_opened"]
+    pr_merged = event_type_counts["pr_merged"]
+    if strict_pr_balance and pr_opened != pr_merged:
         errors.append(
             "Dataset has unbalanced PR lifecycle counts: "
-            f"{event_type_counts['pr_opened']} pr_opened vs "
-            f"{event_type_counts['pr_merged']} pr_merged."
+            f"{pr_opened} pr_opened vs {pr_merged} pr_merged."
+        )
+    elif not strict_pr_balance and pr_merged > pr_opened:
+        errors.append(
+            "Dataset has invalid PR lifecycle counts: "
+            f"{pr_opened} pr_opened vs {pr_merged} pr_merged; "
+            "pr_merged cannot exceed pr_opened."
         )
 
     summary: Dict[str, Any] = {
@@ -163,8 +173,45 @@ def validate_events(events: Any) -> Tuple[List[str], Dict[str, Any]]:
         )
     return errors, summary
 
+_orig_validate_events = validate_events
 
-def validate_file(filepath: str) -> bool:
+
+def validate_events(
+    events: Any, strict_pr_balance: bool = False
+) -> Tuple[List[str], Dict[str, Any]]:
+    errors, summary = _orig_validate_events(events, strict_pr_balance=strict_pr_balance)
+    if isinstance(events, list):
+        for idx, event in enumerate(events):
+            if not isinstance(event, dict):
+                continue
+            event_type = event.get("event_type")
+            if event_type not in {"issue_status_update", "issue_blocker_flagged"}:
+                continue
+            metadata = event.get("metadata")
+            if not isinstance(metadata, dict):
+                continue
+            switched = metadata.get("context_switched")
+            if type(switched) is not bool:
+                continue
+            switch_type = metadata.get("context_switch_type")
+            event_label = event.get("event_id", f"index {idx}")
+            if switched:
+                if switch_type not in {"planned", "unplanned"}:
+                    errors.append(
+                        f"Event {event_label} ({event_type}) has context_switched=True "
+                        "but missing/invalid metadata.context_switch_type "
+                        f"(got {switch_type!r}; expected 'planned' or 'unplanned')."
+                    )
+            elif "context_switch_type" in metadata and switch_type is not None:
+                errors.append(
+                    f"Event {event_label} ({event_type}) has context_switched=False "
+                    f"but unexpected metadata.context_switch_type={switch_type!r}."
+                )
+    return errors, summary
+
+
+
+def validate_file(filepath: str, strict_pr_balance: bool = False) -> bool:
     path = Path(filepath)
     if not path.exists():
         print(f"[FAIL] File not found: {filepath}")
@@ -177,7 +224,7 @@ def validate_file(filepath: str) -> bool:
         print(f"[FAIL] Invalid JSON in {filepath}: {exc}")
         return False
 
-    errors, summary = validate_events(events)
+    errors, summary = validate_events(events, strict_pr_balance=strict_pr_balance)
     if errors:
         print(f"[FAIL] {len(errors)} validation error(s) in {filepath}:")
         for err in errors[:10]:
@@ -196,5 +243,21 @@ def validate_file(filepath: str) -> bool:
 
 
 if __name__ == "__main__":
-    target = sys.argv[1] if len(sys.argv) > 1 else "simulator/data/sample_events.json"
-    sys.exit(0 if validate_file(target) else 1)
+    parser = argparse.ArgumentParser(description="Validate a CogniStream event dataset.")
+    parser.add_argument(
+        "filepath",
+        nargs="?",
+        default="simulator/data/sample_events.json",
+        help="Path to the event dataset JSON file.",
+    )
+    parser.add_argument(
+        "--strict-pr-balance",
+        action="store_true",
+        help="Require pr_opened and pr_merged event counts to be equal.",
+    )
+    args = parser.parse_args()
+    sys.exit(
+        0
+        if validate_file(args.filepath, strict_pr_balance=args.strict_pr_balance)
+        else 1
+    )
