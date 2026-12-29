@@ -96,6 +96,28 @@ def validate_events(
         ):
             errors.append(f"Event {idx} Jira metadata.context_switched must be a boolean.")
 
+        if (
+            isinstance(event_type, str)
+            and event_type in {"issue_status_update", "issue_blocker_flagged"}
+            and isinstance(metadata, dict)
+            and type(metadata.get("context_switched")) is bool
+        ):
+            switched = metadata["context_switched"]
+            switch_type = metadata.get("context_switch_type")
+            event_label = event.get("event_id", f"index {idx}")
+            if switched:
+                if switch_type not in {"planned", "unplanned"}:
+                    errors.append(
+                        f"Event {event_label} ({event_type}) has context_switched=True "
+                        "but missing/invalid metadata.context_switch_type "
+                        f"(got {switch_type!r}; expected 'planned' or 'unplanned')."
+                    )
+            elif "context_switch_type" in metadata and switch_type is not None:
+                errors.append(
+                    f"Event {event_label} ({event_type}) has context_switched=False "
+                    f"but unexpected metadata.context_switch_type={switch_type!r}."
+                )
+
         missing = sorted(REQUIRED_KEYS - set(event.keys()))
         if missing:
             errors.append(f"Event {idx} missing keys: {missing}")
@@ -172,43 +194,6 @@ def validate_events(
             max(timestamps).strftime("%Y-%m-%dT%H:%M:%SZ"),
         )
     return errors, summary
-
-_orig_validate_events = validate_events
-
-
-def validate_events(
-    events: Any, strict_pr_balance: bool = False
-) -> Tuple[List[str], Dict[str, Any]]:
-    errors, summary = _orig_validate_events(events, strict_pr_balance=strict_pr_balance)
-    if isinstance(events, list):
-        for idx, event in enumerate(events):
-            if not isinstance(event, dict):
-                continue
-            event_type = event.get("event_type")
-            if event_type not in {"issue_status_update", "issue_blocker_flagged"}:
-                continue
-            metadata = event.get("metadata")
-            if not isinstance(metadata, dict):
-                continue
-            switched = metadata.get("context_switched")
-            if type(switched) is not bool:
-                continue
-            switch_type = metadata.get("context_switch_type")
-            event_label = event.get("event_id", f"index {idx}")
-            if switched:
-                if switch_type not in {"planned", "unplanned"}:
-                    errors.append(
-                        f"Event {event_label} ({event_type}) has context_switched=True "
-                        "but missing/invalid metadata.context_switch_type "
-                        f"(got {switch_type!r}; expected 'planned' or 'unplanned')."
-                    )
-            elif "context_switch_type" in metadata and switch_type is not None:
-                errors.append(
-                    f"Event {event_label} ({event_type}) has context_switched=False "
-                    f"but unexpected metadata.context_switch_type={switch_type!r}."
-                )
-    return errors, summary
-
 
 
 def validate_file(filepath: str, strict_pr_balance: bool = False) -> bool:

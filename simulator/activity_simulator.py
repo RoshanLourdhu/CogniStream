@@ -219,14 +219,7 @@ def build_dataset(days: int = 5, seed: int = 42) -> List[Dict[str, Any]]:
             all_events.extend(simulate_developer_day(dev, day_start, rng))
 
     all_events.sort(key=lambda e: e["timestamp"])
-    return all_events
-
-_orig_build_dataset = build_dataset
-
-
-def build_dataset(*args, **kwargs):
-    events = _orig_build_dataset(*args, **kwargs)
-    for event in events:
+    for event in all_events:
         event_type = event.get("event_type")
         if event_type in {"issue_status_update", "issue_blocker_flagged"}:
             metadata = event.get("metadata")
@@ -239,8 +232,7 @@ def build_dataset(*args, **kwargs):
                     )
                 elif metadata.get("context_switched") is False:
                     metadata.pop("context_switch_type", None)
-    return events
-
+    return all_events
 
 
 def generate_dataset(days: int = 5, seed: int = 42, output_path: str = "simulator/data/sample_events.json") -> List[Dict[str, Any]]:
