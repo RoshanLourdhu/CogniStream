@@ -9,11 +9,13 @@ from app.models.analytics import (
     ActivitySummaryResponse,
     CodingSessionsAnalyticsResponse,
     ContextSwitchingAnalyticsResponse,
+    DataQualityResponse,
     DeveloperActivityAnalyticsResponse,
     FocusAnalyticsResponse,
     InterruptionAnalyticsResponse,
 )
 from app.services.analytics_service import analytics_service
+from app.services.data_quality_service import data_quality_service
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
@@ -218,6 +220,42 @@ def get_coding_sessions_analytics(
     """Identify coding sessions and return session-level duration and count statistics."""
     return analytics_service.get_coding_sessions_analytics(
         developer_id=developer_id,
+        start_date=start_date,
+        end_date=end_date,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/data-quality",
+    response_model=DataQualityResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get activity data quality report",
+    response_description="Validation issue summary, quality score, and event breakdown.",
+    responses={
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {
+            "model": ErrorResponse,
+            "description": "Invalid query parameter or start_date > end_date.",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "Persistence backend unavailable.",
+        },
+    },
+)
+def get_data_quality_report(
+    developer_id: str | None = Query(
+        default=None, min_length=1, max_length=255, description="Filter by developer ID."
+    ),
+    source: ActivitySource | None = Query(default=None, description="Filter by source."),
+    start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
+    end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
+    limit: int = Query(default=100, ge=1, le=1000, description="Max validation issues to return."),
+) -> DataQualityResponse:
+    """Return structural, temporal, and logical quality assessment for stored events."""
+    return data_quality_service.get_repository_quality_report(
+        developer_id=developer_id,
+        source=source,
         start_date=start_date,
         end_date=end_date,
         limit=limit,

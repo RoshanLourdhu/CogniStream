@@ -38,6 +38,7 @@ backend/
 │       ├── __init__.py
 │       ├── activity_service.py    # Repository-backed activity & batch service
 │       ├── analytics_service.py   # Descriptive & flow/interruption analytics
+│       ├── data_quality_service.py # Activity data quality & integrity engine
 │       ├── event_normalizer.py    # Adapter from simulator schema to API schema
 │       └── simulator_client.py    # HTTP client for Sam's Activity Simulator API
 ├── tests/
@@ -51,6 +52,7 @@ backend/
 │   ├── test_clickhouse_persistence.py
 │   ├── test_coding_sessions.py
 │   ├── test_cross_component_contracts.py
+│   ├── test_data_quality.py
 │   ├── test_event_classification.py
 │   ├── test_repository_persistence.py
 │   └── test_simulator_integration.py
@@ -347,6 +349,7 @@ Analytics endpoints compute real descriptive metrics directly from `ActivityRepo
 | `GET /api/v1/analytics/context-switching` | `developer_id`, `start_date`, `end_date` | Observed chronological `source` and `context_tag` transitions per developer and `context_switch_rate` |
 | `GET /api/v1/analytics/interruptions` | `developer_id`, `source`, `start_date`, `end_date` | Interruption count, `interruption_percentage` (`count * 100 / total`), duration, source breakdown, daily trend |
 | `GET /api/v1/analytics/sessions` | `developer_id`, `start_date`, `end_date`, `limit` | Operationally identified coding sessions, duration stats, developer counts, and daily breakdown |
+| `GET /api/v1/analytics/data-quality` | `developer_id`, `source`, `start_date`, `end_date`, `limit` | Structural, temporal, and logical data quality report and heuristic quality score |
 
 ### Response Contract Guarantees
 
@@ -390,3 +393,11 @@ To keep Sam's simulator (`origin/sam`), Roshan's FastAPI backend, and Nisha's Po
 | **Sam (`origin/sam`) -> Backend** | **Implemented** | `validate_simulator_event_contract()` validates all 9 simulator event types (`active_coding`, `idle_period`, `git_commit`, `pr_*`, `slack_message_thread`, `issue_*`), normalizes `vscode_activitywatch -> vscode`, preserves `paired_event_id` and metadata, and maps unknown types to `other`. |
 | **Backend -> Nisha (`origin/nisha`)** | **Partial** | `cognistream.activity_events` SQL schema and `coding`/`active_coding` canonical classification are aligned. Integration gap: backend `/analytics/context-switching` counts `source`/`context_tag` transitions, whereas Nisha's Polars module counts `category` transitions (`analytics/src/clickhouse_connection.py` remains pending). |
 | **Backend -> Navya (`origin/navya`)** | **Implemented** | `validate_analytics_response_contract()` validates all 6 `/api/v1/analytics/*` responses consumed by `frontend/src/utils/analyticsAdapter.js`. Pending metrics (`focus_fragmentation_index`, `flow_state_stability_estimate`, `task_resumption_latency`, `unplanned_switching_ratio`) remain explicitly listed rather than fabricated. |
+
+## Data Quality Monitoring (`GET /api/v1/analytics/data-quality`)
+
+`DataQualityService` (`app/services/data_quality_service.py`) evaluates structural, temporal, and logical integrity without mutating source events:
+
+- **Hard Validation Errors (`severity="error"`):** Missing/blank required fields, invalid timestamps, or unsupported sources (`invalid_events`).
+- **Quality Warnings (`severity="warning"`, not rejected):** `naive_timestamp`, `future_timestamp` (beyond 300s tolerance), `unknown_event_type` (canonical `other`), `duplicate_event_id`, `missing_metadata`, `unusual_duration` (> 8 hours), `idle_marked_as_interruption`, and `overlapping_event_sequence`.
+- **Quality Score Formula & Limitations:** `max(0, (valid_events / total_events - min(0.5, (warning_events / total_events) * 0.25)) * 100)`, returning `null` when `total_events == 0`. Evaluates structural/logical data quality only — **not** psychological health, burnout, or cognitive state. Repository queries are bounded (`limit=1000`) to avoid unbounded full-table scans.

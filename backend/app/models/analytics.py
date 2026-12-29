@@ -455,3 +455,93 @@ class CodingSessionsAnalyticsResponse(BaseModel):
         description="Normalized filters applied to this query.",
     )
     storage_mode: str = Field(..., description="Active persistence backend mode.")
+
+
+class DataQualityIssue(BaseModel):
+    """Individual validation error or quality warning detected for an event."""
+
+    index: int = Field(..., ge=0, description="Zero-based index in the evaluated sequence.")
+    event_id: str | None = Field(default=None, description="Event ID if available.")
+    severity: str = Field(..., description="Severity level: 'error' or 'warning'.")
+    issue_code: str = Field(..., description="Machine-readable quality issue code.")
+    message: str = Field(..., description="Human-readable diagnostic description.")
+
+
+class EventQualityBreakdown(BaseModel):
+    """Distribution of evaluated events by canonical type and source."""
+
+    by_canonical_type: dict[str, int] = Field(
+        default_factory=dict,
+        description="Event counts grouped by canonical event type.",
+    )
+    by_source: dict[str, int] = Field(
+        default_factory=dict,
+        description="Event counts grouped by normalized source.",
+    )
+
+
+class DataQualityResponse(BaseModel):
+    """Structured data quality assessment report for activity events."""
+
+    has_data: bool = Field(
+        ...,
+        description="True when one or more matching events were evaluated.",
+    )
+    total_events: int = Field(..., ge=0, description="Total evaluated events.")
+    valid_events: int = Field(
+        ...,
+        ge=0,
+        description="Events passing all hard validation rules (may include warnings).",
+    )
+    invalid_events: int = Field(
+        ...,
+        ge=0,
+        description="Events failing hard schema or field validation.",
+    )
+    warning_events: int = Field(
+        ...,
+        ge=0,
+        description="Valid events flagged with one or more quality warnings.",
+    )
+    duplicate_events: int = Field(
+        ...,
+        ge=0,
+        description="Duplicate event_id occurrences detected.",
+    )
+    unknown_event_types: int = Field(
+        ...,
+        ge=0,
+        description="Events classified as canonical 'other' due to unknown event_type.",
+    )
+    invalid_timestamps: int = Field(
+        ...,
+        ge=0,
+        description="Events with invalid or missing timestamps.",
+    )
+    quality_score: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=100.0,
+        description="Transparent heuristic quality score (0-100), or null when total_events is 0.",
+    )
+    score_methodology: str = Field(
+        ...,
+        description="Formula and limitations for quality_score.",
+    )
+    issue_counts: dict[str, int] = Field(
+        default_factory=dict,
+        description="Counts of validation issues grouped by issue_code.",
+    )
+    breakdown: EventQualityBreakdown = Field(
+        default_factory=EventQualityBreakdown,
+        description="Event counts by canonical type and source.",
+    )
+    validation_issues: list[DataQualityIssue] = Field(
+        default_factory=list,
+        description="Sampled validation errors and quality warnings (bounded by limit).",
+    )
+    applied_filters: AnalyticsAppliedFilters = Field(
+        default_factory=AnalyticsAppliedFilters,
+        description="Normalized filters applied to this report.",
+    )
+    storage_mode: str = Field(..., description="Active persistence backend mode.")
