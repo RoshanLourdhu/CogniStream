@@ -167,6 +167,104 @@ class TestCogniStreamSimulator(unittest.TestCase):
         errors, _ = validate_events(events)
         self.assertEqual(errors, [])
 
+class TestSimulatorConfigAndReusableHelpers(unittest.TestCase):
+    def test_default_config_matches_default_dataset(self):
+        from simulator.activity_simulator import SimulatorConfig, build_dataset
+
+        default_events = build_dataset()
+        config_events = build_dataset(config=SimulatorConfig())
+        self.assertEqual(default_events, config_events)
+        errors, _ = validate_events(config_events)
+        self.assertEqual(errors, [])
+
+    def test_custom_config_start_date_repo_and_developers(self):
+        from simulator.activity_simulator import SimulatorConfig, build_dataset, parse_start_date
+
+        custom_cfg = SimulatorConfig(
+            days=2,
+            seed=17,
+            start_date=parse_start_date("2027-01-04"),
+            repo="RoshanLourdhu/CogniStream-Sandbox",
+            developers=({"id": "DEV-01", "name": "Arjun Mehta", "role": "Backend Engineer", "profile": "balanced"},),
+            workday_hours=6,
+        )
+        events = build_dataset(config=custom_cfg)
+        errors, summary = validate_events(events)
+        self.assertEqual(errors, [])
+        self.assertEqual(summary["developers"], ["DEV-01"])
+        self.assertTrue(summary["time_range_utc"][0].startswith("2027-01-04T"))
+        github_events = [e for e in events if e["source"] == "github"]
+        for event in github_events:
+            self.assertEqual(event["metadata"]["repo"], "RoshanLourdhu/CogniStream-Sandbox")
+
+    def test_config_validation_rejects_invalid_values(self):
+        from datetime import datetime
+        from simulator.activity_simulator import SimulatorConfig, parse_start_date
+
+        with self.assertRaises(ValueError):
+            SimulatorConfig(days=0)
+        with self.assertRaises(ValueError):
+            SimulatorConfig(start_date=datetime(2026, 12, 14, 9, 0, 0))
+        with self.assertRaises(ValueError):
+            parse_start_date("2026-12-14T09:00:00")
+        with self.assertRaises(ValueError):
+            SimulatorConfig(
+                developers=({"id": "DEV-99", "name": "Test Dev", "profile": "unknown"},)
+            )
+        with self.assertRaises(ValueError):
+            SimulatorConfig(source_weights={"slack": 0.0, "jira": 0.0, "github": 0.0})
+        with self.assertRaises(ValueError):
+            SimulatorConfig(commit_after_deep_work_prob=1.5)
+
+    def test_reusable_event_helpers_and_context_switch_metadata(self):
+        import random
+        from datetime import datetime, timezone
+        from simulator.activity_simulator import (
+            SimulatorConfig,
+            apply_context_switch_metadata,
+            generate_coding_event,
+            generate_git_commit_event,
+            generate_github_interruption_event,
+            generate_idle_period_event,
+            generate_jira_event,
+            generate_slack_event,
+        )
+
+        cfg = SimulatorConfig()
+        dev = cfg.developers[0]
+        rng = random.Random(7)
+        ts = datetime(2026, 12, 14, 9, 0, 0, tzinfo=timezone.utc)
+
+        slack = generate_slack_event(dev, ts, rng, cfg)
+        slack_idle = generate_idle_period_event(dev, slack, ts, "CS-101", rng)
+        jira, next_ticket = generate_jira_event(dev, ts, "CS-101", rng, cfg)
+        jira_idle = generate_idle_period_event(dev, jira, ts, next_ticket, rng)
+        apply_context_switch_metadata(jira)
+        gh = generate_github_interruption_event(dev, ts, rng, cfg)
+        coding = generate_coding_event(dev, ts, next_ticket, rng, cfg)
+        commit = generate_git_commit_event(dev, ts, next_ticket, rng, cfg)
+
+        self.assertEqual(slack["metadata"]["paired_event_id"], slack_idle["event_id"])
+        self.assertEqual(jira["metadata"]["paired_event_id"], jira_idle["event_id"])
+        self.assertEqual(gh["metadata"]["repo"], cfg.repo)
+        self.assertEqual(coding["event_type"], "active_coding")
+        self.assertEqual(commit["event_type"], "git_commit")
+
+        planned = {"event_type": "issue_status_update", "metadata": {"context_switched": True}}
+        apply_context_switch_metadata(planned)
+        self.assertEqual(planned["metadata"]["context_switch_type"], "planned")
+
+        unplanned = {"event_type": "issue_blocker_flagged", "metadata": {"context_switched": True}}
+        apply_context_switch_metadata(unplanned)
+        self.assertEqual(unplanned["metadata"]["context_switch_type"], "unplanned")
+
+        not_switched = {
+            "event_type": "issue_status_update",
+            "metadata": {"context_switched": False, "context_switch_type": "planned"},
+        }
+        apply_context_switch_metadata(not_switched)
+        self.assertNotIn("context_switch_type", not_switched["metadata"])
+
 
 if __name__ == "__main__":
     unittest.main()
