@@ -11,14 +11,36 @@ def ingest_activity_data():
     # Parse timestamp and boolean columns
     df = df.with_columns(
         pl.col("timestamp").str.to_datetime(
-            format="%Y-%m-%d %H:%M:%S"
+            format="%Y-%m-%d %H:%M:%S",
+            strict=False
         ),
-        pl.col("is_interruption").cast(pl.Boolean),
-        pl.col("duration_sec").cast(pl.UInt32),
+        pl.col("is_interruption").cast(
+            pl.Boolean, strict=False
+        ),
     )
 
     # Clean the data
     df = clean_activity_data(df)
+
+    client = get_clickhouse_client()
+
+    # Fetch existing event IDs
+    existing_ids = client.query(
+        "SELECT event_id FROM activity_events"
+    ).result_rows
+
+    existing_ids = {str(row[0]) for row in existing_ids}
+
+    # Keep only new events
+    df = df.filter(
+        ~pl.col("event_id").cast(pl.String).is_in(
+            list(existing_ids)
+        )
+    )
+
+    if df.is_empty():
+        print("No new records to insert. All events already exist.")
+        return
 
     # Convert to rows
     rows = df.select([
@@ -35,9 +57,7 @@ def ingest_activity_data():
         "metadata",
     ]).rows()
 
-    # Insert into ClickHouse
-    client = get_clickhouse_client()
-
+    # Insert new records
     client.insert(
         "activity_events",
         rows,
@@ -56,7 +76,7 @@ def ingest_activity_data():
         ],
     )
 
-    print(f"Successfully inserted {len(rows)} records!")
+    print(f"Successfully inserted {len(rows)} new records!")
 
 
 if __name__ == "__main__":

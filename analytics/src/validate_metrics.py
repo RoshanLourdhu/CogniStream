@@ -65,7 +65,7 @@ def validate_metrics(metrics: pl.DataFrame, processed: pl.DataFrame):
 
 
 if __name__ == "__main__":
-    df = pl.read_csv("analytics/sample/activity_events.csv")
+    df = pl.read_csv("sample/activity_events.csv")
 
     processed = process_activity_events(df)
 
