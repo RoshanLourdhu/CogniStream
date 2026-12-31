@@ -1,122 +1,209 @@
-import json
 import argparse
+import json
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Set, Tuple
 
 try:
-    from simulator.schema import VALID_CATEGORIES, VALID_SOURCES
+    from simulator.schema import (
+        JIRA_EVENT_TYPES,
+        KNOWN_EVENT_RULES,
+        NON_EMPTY_STR_KEYS,
+        REQUIRED_KEYS,
+        VALID_CATEGORIES,
+        VALID_CONTEXT_SWITCH_TYPES,
+        VALID_SOURCES,
+        parse_iso_utc,
+    )
 except ImportError:
-    from schema import VALID_CATEGORIES, VALID_SOURCES
+    from schema import (
+        JIRA_EVENT_TYPES,
+        KNOWN_EVENT_RULES,
+        NON_EMPTY_STR_KEYS,
+        REQUIRED_KEYS,
+        VALID_CATEGORIES,
+        VALID_CONTEXT_SWITCH_TYPES,
+        VALID_SOURCES,
+        parse_iso_utc,
+    )
 
-REQUIRED_KEYS = {
-    "event_id", "developer_id", "developer_name", "timestamp",
-    "duration_sec", "source", "event_type", "category",
-    "is_interruption", "context_tag", "metadata",
-}
-NON_EMPTY_STR_KEYS = (
-    "event_id", "developer_id", "developer_name", "event_type", "context_tag",
-)
-JIRA_EVENT_TYPES = {"issue_status_update", "issue_blocker_flagged"}
+
+def _event_label(idx: int, event: Dict[str, Any]) -> str:
+    event_id = event.get("event_id")
+    if isinstance(event_id, str) and event_id.strip():
+        return event_id
+    return f"index {idx}"
 
 
-def parse_iso_utc(value: Any) -> datetime:
-    if not isinstance(value, str) or not value.endswith("Z"):
-        raise ValueError(f"Expected ISO-8601 UTC timestamp ending with 'Z', got {value!r}")
-    return datetime.fromisoformat(value[:-1] + "+00:00").astimezone(timezone.utc)
+def _collect_event_index(
+    events: List[Any],
+) -> Tuple[Dict[str, Dict[str, Any]], Set[str], Counter]:
+    events_by_id: Dict[str, Dict[str, Any]] = {}
+    duplicate_ids: Set[str] = set()
+    event_type_counts: Counter = Counter()
+
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        event_id = event.get("event_id")
+        if isinstance(event_id, str) and event_id.strip():
+            if event_id in events_by_id:
+                duplicate_ids.add(event_id)
+            else:
+                events_by_id[event_id] = event
+        event_type = event.get("event_type")
+        if isinstance(event_type, str):
+            event_type_counts[event_type] += 1
+
+    return events_by_id, duplicate_ids, event_type_counts
+
+
+def _validate_pairing(
+    idx: int,
+    event: Dict[str, Any],
+    events_by_id: Dict[str, Dict[str, Any]],
+    duplicate_ids: Set[str],
+    errors: List[str],
+) -> None:
+    event_type = event.get("event_type")
+    metadata = event.get("metadata")
+    if not isinstance(metadata, dict):
+        return
+
+    is_idle = event_type == "idle_period"
+    if not is_idle and "paired_event_id" not in metadata:
+        return
+
+    prefix = f"Event {idx} idle_period" if is_idle else f"Event {idx}"
+    paired_event_id = metadata.get("paired_event_id")
+    if not isinstance(paired_event_id, str) or not paired_event_id.strip():
+        errors.append(f"{prefix} must have a non-empty metadata.paired_event_id.")
+        return
+
+    if paired_event_id in duplicate_ids:
+        errors.append(f"{prefix} paired_event_id references duplicate event_id '{paired_event_id}'.")
+        return
+
+    paired_event = events_by_id.get(paired_event_id)
+    if paired_event is None:
+        errors.append(f"{prefix} paired_event_id does not identify an existing event.")
+        return
+
+    if is_idle and paired_event.get("event_type") == "idle_period":
+        errors.append(f"{prefix} paired_event_id must identify a non-idle event.")
+        return
+    if not is_idle and paired_event.get("event_type") != "idle_period":
+        errors.append(f"{prefix} paired_event_id must identify an idle_period event.")
+        return
+
+    paired_meta = paired_event.get("metadata")
+    if not isinstance(paired_meta, dict) or paired_meta.get("paired_event_id") != event.get("event_id"):
+        errors.append(f"{prefix} paired_event_id must be paired symmetrically.")
+
+
+def _validate_jira_metadata(
+    idx: int,
+    event: Dict[str, Any],
+    context_switch_type_counts: Counter,
+    errors: List[str],
+) -> None:
+    event_type = event.get("event_type")
+    if not isinstance(event_type, str) or event_type not in JIRA_EVENT_TYPES:
+        return
+
+    metadata = event.get("metadata")
+    if not isinstance(metadata, dict):
+        return
+
+    switched = metadata.get("context_switched")
+    if not isinstance(switched, bool):
+        errors.append(f"Event {idx} Jira metadata.context_switched must be a boolean.")
+        return
+
+    switch_type = metadata.get("context_switch_type")
+    event_label = _event_label(idx, event)
+    if switched:
+        if switch_type not in VALID_CONTEXT_SWITCH_TYPES:
+            errors.append(
+                f"Event {event_label} ({event_type}) has context_switched=True "
+                "but missing/invalid metadata.context_switch_type "
+                f"(got {switch_type!r}; expected 'planned' or 'unplanned')."
+            )
+        else:
+            context_switch_type_counts[switch_type] += 1
+    elif "context_switch_type" in metadata and switch_type is not None:
+        errors.append(
+            f"Event {event_label} ({event_type}) has context_switched=False "
+            f"but unexpected metadata.context_switch_type={switch_type!r}."
+        )
+    else:
+        context_switch_type_counts["false"] += 1
+
+
+def _validate_event_type_rule(idx: int, event: Dict[str, Any], errors: List[str]) -> None:
+    event_type = event.get("event_type")
+    if not isinstance(event_type, str) or event_type not in KNOWN_EVENT_RULES:
+        return
+    expected_source, expected_category = KNOWN_EVENT_RULES[event_type]
+    actual_source = event.get("source")
+    actual_category = event.get("category")
+    if actual_source != expected_source:
+        errors.append(
+            f"Event {idx} ({event_type}) has unexpected source {actual_source!r}; "
+            f"expected {expected_source!r}."
+        )
+    if actual_category != expected_category:
+        errors.append(
+            f"Event {idx} ({event_type}) has unexpected category {actual_category!r}; "
+            f"expected {expected_category!r}."
+        )
+
+
+def _validate_pr_lifecycle(
+    event_type_counts: Counter,
+    strict_pr_balance: bool,
+    errors: List[str],
+) -> None:
+    pr_opened = event_type_counts["pr_opened"]
+    pr_merged = event_type_counts["pr_merged"]
+    if strict_pr_balance and pr_opened != pr_merged:
+        errors.append(
+            "Dataset has unbalanced PR lifecycle counts: "
+            f"{pr_opened} pr_opened vs {pr_merged} pr_merged."
+        )
+    elif not strict_pr_balance and pr_merged > pr_opened:
+        errors.append(
+            "Dataset has invalid PR lifecycle counts: "
+            f"{pr_opened} pr_opened vs {pr_merged} pr_merged; "
+            "pr_merged cannot exceed pr_opened."
+        )
 
 
 def validate_events(
-    events: Any, strict_pr_balance: bool = False
+    events: Any,
+    strict_pr_balance: bool = False,
+    strict_event_types: bool = False,
 ) -> Tuple[List[str], Dict[str, Any]]:
     if not isinstance(events, list) or len(events) == 0:
         return ["Dataset must be a non-empty JSON list."], {}
 
     errors: List[str] = []
-    seen_ids = set()
-    developers = set()
+    seen_ids: Set[str] = set()
+    developers: Set[str] = set()
     timestamps: List[datetime] = []
     source_counts: Counter = Counter()
     category_counts: Counter = Counter()
     interruption_counts: Counter = Counter()
-    events_by_id = {
-        event["event_id"]: event
-        for event in events
-        if isinstance(event, dict)
-        and isinstance(event.get("event_id"), str)
-        and event["event_id"].strip()
-    }
-    event_type_counts = Counter(
-        event.get("event_type")
-        for event in events
-        if isinstance(event, dict) and isinstance(event.get("event_type"), str)
-    )
+    context_switch_type_counts: Counter = Counter()
+
+    events_by_id, duplicate_ids, event_type_counts = _collect_event_index(events)
 
     for idx, event in enumerate(events):
         if not isinstance(event, dict):
             errors.append(f"Event {idx} must be a JSON object.")
             continue
-
-        event_type = event.get("event_type")
-        metadata = event.get("metadata")
-        if event_type == "idle_period":
-            paired_event_id = (
-                metadata.get("paired_event_id")
-                if isinstance(metadata, dict)
-                else None
-            )
-            paired_event = (
-                events_by_id.get(paired_event_id)
-                if isinstance(paired_event_id, str)
-                else None
-            )
-            if not isinstance(paired_event_id, str) or not paired_event_id.strip():
-                errors.append(f"Event {idx} idle_period must have a non-empty metadata.paired_event_id.")
-            elif paired_event is None:
-                errors.append(f"Event {idx} idle_period paired_event_id does not identify an existing event.")
-            elif paired_event.get("event_type") == "idle_period":
-                errors.append(f"Event {idx} idle_period paired_event_id must identify a non-idle event.")
-            elif not isinstance(paired_event.get("metadata"), dict) or paired_event["metadata"].get("paired_event_id") != event.get("event_id"):
-                errors.append(f"Event {idx} idle_period paired_event_id must be paired symmetrically.")
-        elif isinstance(metadata, dict) and "paired_event_id" in metadata:
-            paired_event_id = metadata["paired_event_id"]
-            paired_event = events_by_id.get(paired_event_id) if isinstance(paired_event_id, str) else None
-            if paired_event is None:
-                errors.append(f"Event {idx} paired_event_id does not identify an existing event.")
-            elif paired_event.get("event_type") != "idle_period":
-                errors.append(f"Event {idx} paired_event_id must identify an idle_period event.")
-            elif not isinstance(paired_event.get("metadata"), dict) or paired_event["metadata"].get("paired_event_id") != event.get("event_id"):
-                errors.append(f"Event {idx} paired_event_id must be paired symmetrically.")
-
-        if isinstance(event_type, str) and event_type in JIRA_EVENT_TYPES and (
-            not isinstance(metadata, dict)
-            or not isinstance(metadata.get("context_switched"), bool)
-        ):
-            errors.append(f"Event {idx} Jira metadata.context_switched must be a boolean.")
-
-        if (
-            isinstance(event_type, str)
-            and event_type in {"issue_status_update", "issue_blocker_flagged"}
-            and isinstance(metadata, dict)
-            and type(metadata.get("context_switched")) is bool
-        ):
-            switched = metadata["context_switched"]
-            switch_type = metadata.get("context_switch_type")
-            event_label = event.get("event_id", f"index {idx}")
-            if switched:
-                if switch_type not in {"planned", "unplanned"}:
-                    errors.append(
-                        f"Event {event_label} ({event_type}) has context_switched=True "
-                        "but missing/invalid metadata.context_switch_type "
-                        f"(got {switch_type!r}; expected 'planned' or 'unplanned')."
-                    )
-            elif "context_switch_type" in metadata and switch_type is not None:
-                errors.append(
-                    f"Event {event_label} ({event_type}) has context_switched=False "
-                    f"but unexpected metadata.context_switch_type={switch_type!r}."
-                )
 
         missing = sorted(REQUIRED_KEYS - set(event.keys()))
         if missing:
@@ -165,19 +252,13 @@ def validate_events(
         if isinstance(event["developer_id"], str) and event["developer_id"].strip():
             developers.add(event["developer_id"])
 
-    pr_opened = event_type_counts["pr_opened"]
-    pr_merged = event_type_counts["pr_merged"]
-    if strict_pr_balance and pr_opened != pr_merged:
-        errors.append(
-            "Dataset has unbalanced PR lifecycle counts: "
-            f"{pr_opened} pr_opened vs {pr_merged} pr_merged."
-        )
-    elif not strict_pr_balance and pr_merged > pr_opened:
-        errors.append(
-            "Dataset has invalid PR lifecycle counts: "
-            f"{pr_opened} pr_opened vs {pr_merged} pr_merged; "
-            "pr_merged cannot exceed pr_opened."
-        )
+        if strict_event_types:
+            _validate_event_type_rule(idx, event, errors)
+
+        _validate_pairing(idx, event, events_by_id, duplicate_ids, errors)
+        _validate_jira_metadata(idx, event, context_switch_type_counts, errors)
+
+    _validate_pr_lifecycle(event_type_counts, strict_pr_balance, errors)
 
     summary: Dict[str, Any] = {
         "total_events": len(events),
@@ -185,7 +266,9 @@ def validate_events(
         "developers": sorted(developers),
         "by_source": dict(source_counts),
         "by_category": dict(category_counts),
+        "by_event_type": dict(event_type_counts),
         "interruptions": dict(interruption_counts),
+        "context_switch_types": dict(context_switch_type_counts),
         "is_chronological": timestamps == sorted(timestamps) if timestamps else False,
     }
     if timestamps:
@@ -196,20 +279,44 @@ def validate_events(
     return errors, summary
 
 
-def validate_file(filepath: str, strict_pr_balance: bool = False) -> bool:
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"Non-standard JSON constant {token!r} is not allowed.")
+
+
+def validate_file(
+    filepath: str,
+    strict_pr_balance: bool = False,
+    strict_event_types: bool = False,
+) -> bool:
     path = Path(filepath)
     if not path.exists():
         print(f"[FAIL] File not found: {filepath}")
         return False
+    if not path.is_file():
+        print(f"[FAIL] Path is not a file: {filepath}")
+        return False
 
     try:
         with path.open("r", encoding="utf-8") as f:
-            events = json.load(f)
+            events = json.load(f, parse_constant=_reject_json_constant)
     except json.JSONDecodeError as exc:
         print(f"[FAIL] Invalid JSON in {filepath}: {exc}")
         return False
+    except UnicodeDecodeError as exc:
+        print(f"[FAIL] Invalid UTF-8 encoding in {filepath}: {exc}")
+        return False
+    except ValueError as exc:
+        print(f"[FAIL] Invalid JSON value in {filepath}: {exc}")
+        return False
+    except OSError as exc:
+        print(f"[FAIL] Unable to read {filepath}: {exc}")
+        return False
 
-    errors, summary = validate_events(events, strict_pr_balance=strict_pr_balance)
+    errors, summary = validate_events(
+        events,
+        strict_pr_balance=strict_pr_balance,
+        strict_event_types=strict_event_types,
+    )
     if errors:
         print(f"[FAIL] {len(errors)} validation error(s) in {filepath}:")
         for err in errors[:10]:
@@ -220,10 +327,17 @@ def validate_file(filepath: str, strict_pr_balance: bool = False) -> bool:
 
     print(f"[PASS] Validated {summary['total_events']} events in {filepath}")
     print(f"       Unique IDs: {summary['unique_event_ids']} | Developers: {len(summary['developers'])}")
-    print(f"       UTC Range: {summary['time_range_utc'][0]} -> {summary['time_range_utc'][1]} (Sorted: {summary['is_chronological']})")
+    if "time_range_utc" in summary:
+        print(
+            f"       UTC Range: {summary['time_range_utc'][0]} -> "
+            f"{summary['time_range_utc'][1]} (Sorted: {summary['is_chronological']})"
+        )
     print(f"       By Source: {summary['by_source']}")
     print(f"       By Category: {summary['by_category']}")
+    print(f"       By Event Type: {summary['by_event_type']}")
     print(f"       Interruptions: {summary['interruptions']}")
+    if summary.get("context_switch_types"):
+        print(f"       Context Switches: {summary['context_switch_types']}")
     return True
 
 
@@ -240,9 +354,18 @@ if __name__ == "__main__":
         action="store_true",
         help="Require pr_opened and pr_merged event counts to be equal.",
     )
+    parser.add_argument(
+        "--strict-event-types",
+        action="store_true",
+        help="Require known simulator event_type values to match expected source and category.",
+    )
     args = parser.parse_args()
     sys.exit(
         0
-        if validate_file(args.filepath, strict_pr_balance=args.strict_pr_balance)
+        if validate_file(
+            args.filepath,
+            strict_pr_balance=args.strict_pr_balance,
+            strict_event_types=args.strict_event_types,
+        )
         else 1
     )

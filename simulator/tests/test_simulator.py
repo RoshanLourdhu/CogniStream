@@ -265,6 +265,162 @@ class TestSimulatorConfigAndReusableHelpers(unittest.TestCase):
         apply_context_switch_metadata(not_switched)
         self.assertNotIn("context_switch_type", not_switched["metadata"])
 
+class TestSchemaValidationAndErrorHandling(unittest.TestCase):
+    def _base_kwargs(self):
+        return {
+            "developer_id": "DEV-01",
+            "developer_name": "Arjun Mehta",
+            "timestamp": "2026-12-16T10:00:00Z",
+            "duration_sec": 120,
+            "source": "vscode_activitywatch",
+            "event_type": "active_coding",
+            "category": "deep_work",
+            "is_interruption": False,
+            "context_tag": "CS-101",
+            "metadata": {"language": "python"},
+            "event_id": "evt-1",
+        }
+
+    def test_activity_event_create_rejects_invalid_field_types_and_values(self):
+        bad_overrides = [
+            {"event_id": "   "},
+            {"event_id": 123},
+            {"developer_id": ""},
+            {"developer_name": "  "},
+            {"event_type": ""},
+            {"context_tag": None},
+            {"duration_sec": True},
+            {"duration_sec": 12.5},
+            {"is_interruption": "false"},
+            {"metadata": []},
+            {"metadata": "bad"},
+            {"timestamp": "2026-12-16"},
+            {"timestamp": "2026-12-16T10:00:00"},
+            {"timestamp": "2026-12-16T10:00:00+05:30Z"},
+            {"timestamp": " 2026-12-16T10:00:00Z "},
+            {"timestamp": "2026-02-30T10:00:00Z"},
+        ]
+        for override in bad_overrides:
+            kwargs = self._base_kwargs()
+            kwargs.update(override)
+            with self.subTest(override=override):
+                with self.assertRaises(ValueError):
+                    ActivityEvent.create(**kwargs)
+
+    def test_activity_event_create_copies_metadata(self):
+        meta = {"language": "python"}
+        kwargs = self._base_kwargs()
+        kwargs["metadata"] = meta
+        event = ActivityEvent.create(**kwargs)
+        meta["language"] = "rust"
+        self.assertEqual(event["metadata"]["language"], "python")
+
+    def test_validate_events_missing_keys_avoids_cascading_errors(self):
+        errors, _ = validate_events([{"event_type": "idle_period"}, "not-an-object"])
+        self.assertEqual(len(errors), 2)
+        self.assertIn("missing keys", errors[0])
+        self.assertIn("must be a JSON object", errors[1])
+
+    def test_validate_events_rejects_bad_types_and_duplicate_pairing_ids(self):
+        idle = ActivityEvent.create(
+            "DEV-01", "Arjun Mehta", "2026-12-16T10:00:00Z", 60,
+            "vscode_activitywatch", "idle_period", "idle", False, "CS-101",
+            {"paired_event_id": "dup-1"}, "idle-1",
+        )
+        dup_a = ActivityEvent.create(
+            "DEV-01", "Arjun Mehta", "2026-12-16T10:01:00Z", 60,
+            "slack", "slack_message_thread", "communication", True, "#eng",
+            {"paired_event_id": "idle-1"}, "dup-1",
+        )
+        dup_b = dict(dup_a)
+        non_idle_bad_pair = ActivityEvent.create(
+            "DEV-01", "Arjun Mehta", "2026-12-16T10:02:00Z", 60,
+            "slack", "slack_message_thread", "communication", True, "#eng",
+            {"paired_event_id": "   "}, "slack-bad",
+        )
+        bad_fields = dict(non_idle_bad_pair)
+        bad_fields["event_id"] = "bad-fields"
+        bad_fields["metadata"] = {}
+        bad_fields["duration_sec"] = True
+        bad_fields["timestamp"] = "2026-12-16T10:02:00+05:30Z"
+
+        errors, _ = validate_events([idle, dup_a, dup_b, non_idle_bad_pair, bad_fields])
+        self.assertTrue(any("duplicate event_id" in e for e in errors))
+        self.assertTrue(any("references duplicate event_id" in e for e in errors))
+        self.assertTrue(any("non-empty metadata.paired_event_id" in e for e in errors))
+        self.assertTrue(any("invalid duration_sec" in e for e in errors))
+        self.assertTrue(any("invalid timestamp" in e for e in errors))
+
+    def test_validate_events_strict_event_types(self):
+        good_dataset = build_dataset(days=5, seed=42)
+        self.assertEqual(validate_events(good_dataset, strict_event_types=True)[0], [])
+
+        mismatched = ActivityEvent.create(
+            "DEV-01", "Arjun Mehta", "2026-12-16T10:00:00Z", 120,
+            "slack", "active_coding", "communication", False, "CS-101", {}, "bad-1",
+        )
+        custom_event = ActivityEvent.create(
+            "DEV-01", "Arjun Mehta", "2026-12-16T10:01:00Z", 60,
+            "github", "custom_repo_event", "deep_work", False, "CS-101", {}, "custom-1",
+        )
+        self.assertEqual(validate_events([mismatched, custom_event], strict_event_types=False)[0], [])
+        strict_errors, _ = validate_events([mismatched, custom_event], strict_event_types=True)
+        self.assertEqual(len(strict_errors), 2)
+        self.assertTrue(any("unexpected source" in e for e in strict_errors))
+        self.assertTrue(any("unexpected category" in e for e in strict_errors))
+
+    def test_validate_file_error_handling(self):
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            self.assertFalse(validate_file(str(tmp / "does_not_exist.json")))
+            self.assertFalse(validate_file(str(tmp)))
+
+            bad_utf8 = tmp / "bad_utf8.json"
+            bad_utf8.write_bytes(b"\xff\xfe\x00")
+            self.assertFalse(validate_file(str(bad_utf8)))
+
+            bad_json = tmp / "bad.json"
+            bad_json.write_text("{not json", encoding="utf-8")
+            self.assertFalse(validate_file(str(bad_json)))
+
+            nan_json = tmp / "nan.json"
+            nan_json.write_text("[NaN]", encoding="utf-8")
+            self.assertFalse(validate_file(str(nan_json)))
+
+            empty_list = tmp / "empty.json"
+            empty_list.write_text("[]", encoding="utf-8")
+            self.assertFalse(validate_file(str(empty_list)))
+
+            valid_file = tmp / "valid.json"
+            valid_file.write_text(json.dumps(build_dataset(days=2, seed=9)), encoding="utf-8")
+            self.assertTrue(validate_file(str(valid_file), strict_event_types=True))
+
+    def test_validate_events_summary_includes_event_types_and_context_switches(self):
+        events = [
+            ActivityEvent.create(
+                "DEV-01", "Arjun Mehta", "2026-12-16T10:00:00Z", 60,
+                "jira", "issue_status_update", "task_management", True, "CS-101",
+                {"context_switched": True, "context_switch_type": "planned"}, "j-1",
+            ),
+            ActivityEvent.create(
+                "DEV-01", "Arjun Mehta", "2026-12-16T10:05:00Z", 60,
+                "jira", "issue_blocker_flagged", "task_management", True, "CS-102",
+                {"context_switched": True, "context_switch_type": "unplanned"}, "j-2",
+            ),
+            ActivityEvent.create(
+                "DEV-01", "Arjun Mehta", "2026-12-16T10:10:00Z", 60,
+                "jira", "issue_status_update", "task_management", True, "CS-102",
+                {"context_switched": False}, "j-3",
+            ),
+        ]
+        errors, summary = validate_events(events, strict_event_types=True)
+        self.assertEqual(errors, [])
+        self.assertEqual(summary["by_event_type"], {"issue_status_update": 2, "issue_blocker_flagged": 1})
+        self.assertEqual(summary["context_switch_types"], {"planned": 1, "unplanned": 1, "false": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
