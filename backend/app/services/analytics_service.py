@@ -20,6 +20,7 @@ from app.models.analytics import (
     CodingSessionsAnalyticsResponse,
     ContextSwitchingAnalyticsResponse,
     DailyAggregate,
+    DailyContextSwitchPoint,
     DailyInterruptionPoint,
     DailySessionMetric,
     DeveloperActivityAnalyticsResponse,
@@ -343,23 +344,76 @@ class AnalyticsService:
         start_date: datetime | None = None,
         end_date: datetime | None = None,
     ) -> ContextSwitchingAnalyticsResponse:
-        """Compute observed source and context-tag switches from chronological events."""
+        """Compute observed category/source/context-tag transitions and estimated tax."""
         events = self._fetch_filtered_events(
             developer_id=developer_id,
             start_date=start_date,
             end_date=end_date,
         )
 
+        # Deterministic tie-breaking on identical timestamps via (timestamp, event_id)
+        ordered_events = sorted(
+            events,
+            key=lambda e: (_ensure_utc(e.timestamp), e.event_id),
+        )
+
+        eligible: list[DeveloperActivityEvent] = []
+        for event in ordered_events:
+            cat_raw = event.activity_details.get("category")
+            cat_norm = cat_raw.strip().lower() if isinstance(cat_raw, str) else ""
+            if (
+                classify_event_type(event.event_type) == CanonicalEventType.IDLE
+                or cat_norm == "idle"
+            ):
+                continue
+            eligible.append(event)
+
         by_dev: dict[str, list[DeveloperActivityEvent]] = defaultdict(list)
-        for event in events:
+        for event in eligible:
             by_dev[event.developer_id].append(event)
 
+        category_switches = 0
         source_switches = 0
         tag_switches = 0
-        for dev_events in by_dev.values():
+        category_dist: Counter[str] = Counter()
+        switches_by_dev: Counter[str] = Counter()
+        daily_buckets: dict[str, dict[str, int]] = defaultdict(
+            lambda: {"category_switches": 0, "source_switches": 0, "total_events": 0}
+        )
+        total_observation_seconds = 0.0
+
+        for dev_id in sorted(by_dev):
+            dev_events = by_dev[dev_id]
+            first_ts = _ensure_utc(dev_events[0].timestamp)
+            last_ts = _ensure_utc(dev_events[-1].timestamp)
+            total_observation_seconds += max(0.0, (last_ts - first_ts).total_seconds())
+
+            first_day = first_ts.date().isoformat()
+            daily_buckets[first_day]["total_events"] += 1
+
             for prev, curr in zip(dev_events, dev_events[1:]):
+                curr_day = _ensure_utc(curr.timestamp).date().isoformat()
+                daily_buckets[curr_day]["total_events"] += 1
+
                 if prev.source != curr.source:
                     source_switches += 1
+                    daily_buckets[curr_day]["source_switches"] += 1
+
+                prev_cat = prev.activity_details.get("category")
+                curr_cat = curr.activity_details.get("category")
+                if (
+                    isinstance(prev_cat, str)
+                    and isinstance(curr_cat, str)
+                    and prev_cat.strip()
+                    and curr_cat.strip()
+                    and prev_cat.strip().lower() != curr_cat.strip().lower()
+                ):
+                    curr_cat_norm = curr_cat.strip().lower()
+                    category_switches += 1
+                    category_dist[curr_cat_norm] += 1
+                    switches_by_dev[dev_id] += 1
+                    daily_buckets[curr_day]["category_switches"] += 1
+
                 prev_tag = prev.activity_details.get("context_tag")
                 curr_tag = curr.activity_details.get("context_tag")
                 if (
@@ -372,19 +426,49 @@ class AnalyticsService:
                     tag_switches += 1
 
         total_count = len(events)
+        obs_hours = total_observation_seconds / 3600.0
+        switches_per_hour = (
+            round(category_switches / obs_hours, 2) if obs_hours > 0.0 else 0.0
+        )
+        tax_per_switch = settings.context_switch_tax_seconds
+        estimated_tax_sec = category_switches * tax_per_switch
+
+        daily_points = [
+            DailyContextSwitchPoint(date=day, **stats)
+            for day, stats in sorted(daily_buckets.items())
+        ]
+
         return ContextSwitchingAnalyticsResponse(
             has_data=total_count > 0,
             total_events=total_count,
+            eligible_events=len(eligible),
+            total_context_switches=category_switches,
+            observed_category_switches=category_switches,
             observed_source_switches=source_switches,
             observed_context_tag_switches=tag_switches,
             context_switch_rate=(
                 round(source_switches / total_count, 4) if total_count else 0.0
             ),
+            context_switches_per_hour=switches_per_hour,
+            estimated_switch_tax_seconds=estimated_tax_sec,
+            estimated_switch_tax_minutes=round(estimated_tax_sec / 60.0, 2),
+            tax_estimation_assumption=(
+                f"Estimated heuristic: {tax_per_switch} seconds per category context switch "
+                "(not a measured cognitive recovery duration)."
+            ),
+            switch_definition=(
+                "Consecutive per-developer category changes across non-idle events ordered "
+                "deterministically by (timestamp, event_id); source and context_tag "
+                "transitions are reported separately."
+            ),
+            category_switch_distribution=dict(category_dist),
+            switches_by_developer=dict(switches_by_dev),
+            daily_context_switches=daily_points,
             pending_metrics=[
                 "task_resumption_latency",
                 "unplanned_switching_ratio",
             ],
-            note="Observed chronological source and context_tag transitions; latency metrics remain pending.",
+            note="Observed category/source/context_tag transitions; estimated tax uses heuristic constant.",
             applied_filters=AnalyticsAppliedFilters(
                 developer_id=developer_id,
                 start_date=_ensure_utc(start_date) if start_date else None,

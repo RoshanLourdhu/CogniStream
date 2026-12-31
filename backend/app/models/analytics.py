@@ -248,14 +248,46 @@ class FocusAnalyticsResponse(BaseModel):
     storage_mode: str = Field(..., description="Active persistence backend mode.")
 
 
+class DailyContextSwitchPoint(BaseModel):
+    """Daily context-switching counts."""
+
+    date: str = Field(..., description="UTC calendar date (YYYY-MM-DD).")
+    category_switches: int = Field(
+        ...,
+        ge=0,
+        description="Consecutive per-developer category transitions on this date.",
+    )
+    source_switches: int = Field(
+        ...,
+        ge=0,
+        description="Consecutive per-developer source transitions on this date.",
+    )
+    total_events: int = Field(..., ge=0, description="Eligible events on this date.")
+
+
 class ContextSwitchingAnalyticsResponse(BaseModel):
-    """Observed source and context-tag transition metrics."""
+    """Observed source/category/context-tag transitions and estimated switch tax."""
 
     has_data: bool = Field(
         ...,
         description="True when one or more matching activity events were analyzed.",
     )
     total_events: int = Field(..., ge=0, description="Total analyzed events.")
+    eligible_events: int = Field(
+        ...,
+        ge=0,
+        description="Non-idle events eligible for context-switch transition analysis.",
+    )
+    total_context_switches: int = Field(
+        ...,
+        ge=0,
+        description="Canonical context switches (consecutive per-developer category transitions).",
+    )
+    observed_category_switches: int = Field(
+        ...,
+        ge=0,
+        description="Consecutive per-developer transitions between different activity categories.",
+    )
     observed_source_switches: int = Field(
         ...,
         ge=0,
@@ -270,6 +302,41 @@ class ContextSwitchingAnalyticsResponse(BaseModel):
         ...,
         ge=0.0,
         description="Observed source switches divided by total_events.",
+    )
+    context_switches_per_hour: float = Field(
+        ...,
+        ge=0.0,
+        description="Canonical category switches divided by total per-developer observation hours.",
+    )
+    estimated_switch_tax_seconds: int = Field(
+        ...,
+        ge=0,
+        description="Estimated heuristic context-switch cost in seconds (not measured recovery time).",
+    )
+    estimated_switch_tax_minutes: float = Field(
+        ...,
+        ge=0.0,
+        description="Estimated heuristic context-switch cost in minutes.",
+    )
+    tax_estimation_assumption: str = Field(
+        ...,
+        description="Documented heuristic constant and distinction from measured recovery time.",
+    )
+    switch_definition: str = Field(
+        ...,
+        description="Canonical definition of eligible events and context-switch transitions.",
+    )
+    category_switch_distribution: dict[str, int] = Field(
+        default_factory=dict,
+        description="Target categories transitioned into during observed category switches.",
+    )
+    switches_by_developer: dict[str, int] = Field(
+        default_factory=dict,
+        description="Canonical category context switches grouped by developer_id.",
+    )
+    daily_context_switches: list[DailyContextSwitchPoint] = Field(
+        default_factory=list,
+        description="Chronological daily category and source switch counts.",
     )
     pending_metrics: list[str] = Field(
         default_factory=list,

@@ -51,6 +51,7 @@ backend/
 │   ├── test_batch_ingestion.py
 │   ├── test_clickhouse_persistence.py
 │   ├── test_coding_sessions.py
+│   ├── test_context_switching.py
 │   ├── test_cross_component_contracts.py
 │   ├── test_data_quality.py
 │   ├── test_event_classification.py
@@ -401,3 +402,15 @@ To keep Sam's simulator (`origin/sam`), Roshan's FastAPI backend, and Nisha's Po
 - **Hard Validation Errors (`severity="error"`):** Missing/blank required fields, invalid timestamps, or unsupported sources (`invalid_events`).
 - **Quality Warnings (`severity="warning"`, not rejected):** `naive_timestamp`, `future_timestamp` (beyond 300s tolerance), `unknown_event_type` (canonical `other`), `duplicate_event_id`, `missing_metadata`, `unusual_duration` (> 8 hours), `idle_marked_as_interruption`, and `overlapping_event_sequence`.
 - **Quality Score Formula & Limitations:** `max(0, (valid_events / total_events - min(0.5, (warning_events / total_events) * 0.25)) * 100)`, returning `null` when `total_events == 0`. Evaluates structural/logical data quality only — **not** psychological health, burnout, or cognitive state. Repository queries are bounded (`limit=1000`) to avoid unbounded full-table scans.
+
+## Context-Switching Analytics (`GET /api/v1/analytics/context-switching`)
+
+- **Canonical Definition & Eligibility:** Excludes `idle` events (`canonical_event_type == "idle"` or `category == "idle"`) and orders per-developer events deterministically by `(timestamp, event_id)`.
+- **Observed Transitions:**
+  - `observed_category_switches` (`total_context_switches`): Consecutive per-developer `category` changes (aligned with Nisha's `metric_calculations.md`).
+  - `observed_source_switches`: Consecutive per-developer `source` changes (preserved for Navya's `analyticsAdapter.js`).
+  - `observed_context_tag_switches`: Consecutive per-developer `context_tag` changes.
+- **Rates & Estimated Tax:**
+  - `context_switches_per_hour = observed_category_switches / observation_hours` (`0.0` when `observation_hours == 0`).
+  - `estimated_switch_tax_seconds = observed_category_switches * CONTEXT_SWITCH_TAX_SECONDS` (default `300` seconds). Explicitly labeled as a **heuristic estimate**, not a measured cognitive recovery duration.
+- **Remaining Polars Difference:** Nisha's `calculate_context_switching_metrics()` in `analytics/src/event_processing.py` includes `idle` events in `category` shifts and computes per-developer rows in Polars, whereas the FastAPI endpoint excludes `idle` events and adds `source`/`context_tag` transitions and daily breakdowns.

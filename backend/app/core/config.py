@@ -33,10 +33,15 @@ class Settings:
     coding_session_gap_seconds: int = int(
         os.getenv("CODING_SESSION_GAP_SECONDS", "300")
     )
+    context_switch_tax_seconds: int = int(
+        os.getenv("CONTEXT_SWITCH_TAX_SECONDS", "300")
+    )
 
     def __post_init__(self) -> None:
         if self.coding_session_gap_seconds <= 0:
             raise ValueError("CODING_SESSION_GAP_SECONDS must be a positive integer.")
+        if self.context_switch_tax_seconds < 0:
+            raise ValueError("CONTEXT_SWITCH_TAX_SECONDS must be non-negative.")
 
 
 settings = Settings()
