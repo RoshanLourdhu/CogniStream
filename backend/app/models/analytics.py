@@ -1,6 +1,7 @@
 """Pydantic response schemas for CogniStream developer analytics endpoints."""
 
 from datetime import datetime
+from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -610,5 +611,143 @@ class DataQualityResponse(BaseModel):
     applied_filters: AnalyticsAppliedFilters = Field(
         default_factory=AnalyticsAppliedFilters,
         description="Normalized filters applied to this report.",
+    )
+    storage_mode: str = Field(..., description="Active persistence backend mode.")
+
+
+class TrendGranularity(str, Enum):
+    """Supported time-bucket granularities for historical trend analytics."""
+
+    DAILY = "daily"
+    WEEKLY = "weekly"
+
+
+class TrendAppliedFilters(AnalyticsAppliedFilters):
+    """Normalized query filters including trend granularity."""
+
+    granularity: TrendGranularity = Field(
+        default=TrendGranularity.DAILY,
+        description="Time-bucket aggregation granularity (daily or weekly).",
+    )
+
+
+class TrendBucketPoint(BaseModel):
+    """Aggregated activity, focus, and context-switching metrics for one time bucket."""
+
+    date: str = Field(
+        ...,
+        description="Bucket start date in UTC (YYYY-MM-DD; Monday for weekly granularity).",
+    )
+    total_events: int = Field(..., ge=0, description="Total deduplicated events in bucket.")
+    coding_events: int = Field(
+        ...,
+        ge=0,
+        description="Uninterrupted coding/deep-work events (excludes idle).",
+    )
+    communication_events: int = Field(
+        ...,
+        ge=0,
+        description="Canonical communication events (not assumed to be interruptions).",
+    )
+    interruption_events: int = Field(
+        ...,
+        ge=0,
+        description="Events flagged or classified as interruptions.",
+    )
+    focus_sessions: int = Field(
+        ...,
+        ge=0,
+        description="Operationally identified coding sessions started in this bucket.",
+    )
+    active_coding_duration_seconds: int = Field(
+        ...,
+        ge=0,
+        description="Merged non-overlapping active coding duration in seconds.",
+    )
+    active_coding_duration_minutes: float = Field(
+        ...,
+        ge=0.0,
+        description="Merged non-overlapping active coding duration in minutes.",
+    )
+    average_session_duration_minutes: float = Field(
+        ...,
+        ge=0.0,
+        description="active_coding_duration_minutes / focus_sessions (0.0 when 0 sessions).",
+    )
+    context_switches: int = Field(
+        ...,
+        ge=0,
+        description="Canonical category-based context switches in this bucket.",
+    )
+    context_switches_per_hour: float = Field(
+        ...,
+        ge=0.0,
+        description="Category context switches per observation hour in this bucket.",
+    )
+    estimated_switch_tax_seconds: int = Field(
+        ...,
+        ge=0,
+        description="Estimated heuristic context-switch tax in seconds.",
+    )
+    estimated_switch_tax_minutes: float = Field(
+        ...,
+        ge=0.0,
+        description="Estimated heuristic context-switch tax in minutes.",
+    )
+
+
+class DeveloperTrendComparison(BaseModel):
+    """Per-developer historical summary over the selected trend window."""
+
+    developer_id: str = Field(..., description="Developer identifier.")
+    total_events: int = Field(..., ge=0, description="Total events for this developer.")
+    coding_events: int = Field(..., ge=0, description="Uninterrupted coding events.")
+    communication_events: int = Field(..., ge=0, description="Communication events.")
+    interruption_events: int = Field(..., ge=0, description="Interruption events.")
+    focus_sessions: int = Field(..., ge=0, description="Identified coding sessions.")
+    active_coding_duration_minutes: float = Field(
+        ...,
+        ge=0.0,
+        description="Merged active coding duration in minutes.",
+    )
+    context_switches: int = Field(..., ge=0, description="Canonical category switches.")
+
+
+class HistoricalTrendsResponse(BaseModel):
+    """Historical developer productivity and trend analytics response."""
+
+    has_data: bool = Field(
+        ...,
+        description="True when one or more matching events were analyzed.",
+    )
+    granularity: TrendGranularity = Field(
+        ...,
+        description="Aggregation granularity applied (daily or weekly).",
+    )
+    total_events: int = Field(..., ge=0, description="Total analyzed events.")
+    total_buckets: int = Field(..., ge=0, description="Number of time buckets returned.")
+    focus_session_frequency_change: float | None = Field(
+        default=None,
+        description="Change in focus_sessions from first to last bucket (null if < 2 buckets).",
+    )
+    daily_trends: list[TrendBucketPoint] = Field(
+        default_factory=list,
+        description="Daily trend points when granularity is daily.",
+    )
+    trends: list[TrendBucketPoint] = Field(
+        default_factory=list,
+        description="Chronological trend buckets for the requested granularity.",
+    )
+    developer_comparisons: list[DeveloperTrendComparison] = Field(
+        default_factory=list,
+        description="Per-developer summary across the analyzed period.",
+    )
+    measured_vs_estimated_note: str = Field(
+        ...,
+        description="Distinguishes measured counts/durations from heuristic switch-tax estimates.",
+    )
+    applied_filters: TrendAppliedFilters = Field(
+        default_factory=TrendAppliedFilters,
+        description="Normalized filters applied to this query.",
     )
     storage_mode: str = Field(..., description="Active persistence backend mode.")

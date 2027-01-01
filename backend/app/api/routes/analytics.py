@@ -12,7 +12,9 @@ from app.models.analytics import (
     DataQualityResponse,
     DeveloperActivityAnalyticsResponse,
     FocusAnalyticsResponse,
+    HistoricalTrendsResponse,
     InterruptionAnalyticsResponse,
+    TrendGranularity,
 )
 from app.services.analytics_service import analytics_service
 from app.services.data_quality_service import data_quality_service
@@ -258,5 +260,44 @@ def get_data_quality_report(
         source=source,
         start_date=start_date,
         end_date=end_date,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/trends",
+    response_model=HistoricalTrendsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get historical developer activity and focus trends",
+    response_description="Daily or weekly historical trends and per-developer comparisons.",
+    responses={
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {
+            "model": ErrorResponse,
+            "description": "Invalid query parameter, granularity, or start_date > end_date.",
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ErrorResponse,
+            "description": "Persistence backend unavailable.",
+        },
+    },
+)
+def get_historical_trends(
+    developer_id: str | None = Query(
+        default=None, min_length=1, max_length=255, description="Filter by developer ID."
+    ),
+    start_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 start."),
+    end_date: datetime | None = Query(default=None, description="Inclusive ISO-8601 end."),
+    granularity: TrendGranularity = Query(
+        default=TrendGranularity.DAILY,
+        description="Aggregation granularity: daily or weekly.",
+    ),
+    limit: int = Query(default=90, ge=1, le=365, description="Max time buckets to return."),
+) -> HistoricalTrendsResponse:
+    """Return daily or weekly activity, focus-session, and context-switching trends."""
+    return analytics_service.get_historical_trends(
+        developer_id=developer_id,
+        start_date=start_date,
+        end_date=end_date,
+        granularity=granularity,
         limit=limit,
     )

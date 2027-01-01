@@ -53,6 +53,7 @@ backend/
 │   ├── test_coding_sessions.py
 │   ├── test_context_switching.py
 │   ├── test_cross_component_contracts.py
+│   ├── test_historical_trends.py
 │   ├── test_data_quality.py
 │   ├── test_event_classification.py
 │   ├── test_repository_persistence.py
@@ -351,6 +352,7 @@ Analytics endpoints compute real descriptive metrics directly from `ActivityRepo
 | `GET /api/v1/analytics/interruptions` | `developer_id`, `source`, `start_date`, `end_date` | Interruption count, `interruption_percentage` (`count * 100 / total`), duration, source breakdown, daily trend |
 | `GET /api/v1/analytics/sessions` | `developer_id`, `start_date`, `end_date`, `limit` | Operationally identified coding sessions, duration stats, developer counts, and daily breakdown |
 | `GET /api/v1/analytics/data-quality` | `developer_id`, `source`, `start_date`, `end_date`, `limit` | Structural, temporal, and logical data quality report and heuristic quality score |
+| `GET /api/v1/analytics/trends` | `developer_id`, `start_date`, `end_date`, `granularity`, `limit` | Daily or weekly historical activity, focus-session, and context-switching trends plus developer comparisons |
 
 ### Response Contract Guarantees
 
@@ -414,3 +416,11 @@ To keep Sam's simulator (`origin/sam`), Roshan's FastAPI backend, and Nisha's Po
   - `context_switches_per_hour = observed_category_switches / observation_hours` (`0.0` when `observation_hours == 0`).
   - `estimated_switch_tax_seconds = observed_category_switches * CONTEXT_SWITCH_TAX_SECONDS` (default `300` seconds). Explicitly labeled as a **heuristic estimate**, not a measured cognitive recovery duration.
 - **Remaining Polars Difference:** Nisha's `calculate_context_switching_metrics()` in `analytics/src/event_processing.py` includes `idle` events in `category` shifts and computes per-developer rows in Polars, whereas the FastAPI endpoint excludes `idle` events and adds `source`/`context_tag` transitions and daily breakdowns.
+
+## Historical Trends Analytics (`GET /api/v1/analytics/trends`)
+
+- **Supported Filters & Granularity:** Accepts `developer_id`, `start_date`, `end_date`, `granularity` (`daily` or `weekly`, ISO Monday UTC bucket start), and `limit` (`1..365`, default `90`).
+- **Trend Dimensions:** Each `TrendBucketPoint` reports `date`, `total_events`, `coding_events`, `communication_events`, `interruption_events`, `focus_sessions`, `active_coding_duration_seconds`, `active_coding_duration_minutes`, `average_session_duration_minutes`, `context_switches`, `context_switches_per_hour`, `estimated_switch_tax_seconds`, and `estimated_switch_tax_minutes`. `DeveloperTrendComparison` summarizes per-developer totals across the filtered period, and `focus_session_frequency_change` compares the first and last bucket's `focus_sessions`.
+- **UTC & Repository Bounds:** All timestamps are normalized to UTC before bucketing, and `_fetch_filtered_events()` bounds repository reads to `limit=5000` events per request.
+- **Measured vs. Heuristic Metrics:** Event counts, focus session counts, and `active_coding_duration_seconds` are measured from stored events, whereas `estimated_switch_tax_seconds` is explicitly a heuristic estimate (`observed_category_switches * CONTEXT_SWITCH_TAX_SECONDS`) and `measured_vs_estimated_note` documents this distinction in every response.
+- **Known Limitations:** In-memory session storage only retains events from the current process unless ClickHouse persistence is enabled (`CLICKHOUSE_ENABLED=true`), and historical windows exceeding 5,000 events are capped by the repository read bound.

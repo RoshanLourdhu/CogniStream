@@ -24,10 +24,15 @@ from app.models.analytics import (
     DailyInterruptionPoint,
     DailySessionMetric,
     DeveloperActivityAnalyticsResponse,
+    DeveloperTrendComparison,
     FocusAnalyticsResponse,
+    HistoricalTrendsResponse,
     InterruptionAnalyticsResponse,
     ObservationPeriod,
     TimelineEntry,
+    TrendAppliedFilters,
+    TrendBucketPoint,
+    TrendGranularity,
 )
 from app.repositories.activity_repository import ActivityRepository
 from app.services.activity_service import activity_service
@@ -133,7 +138,7 @@ class AnalyticsService:
         source: ActivitySource | None = None,
         start_date: datetime | None = None,
         end_date: datetime | None = None,
-        limit: int | None = None,
+        limit: int | None = 5000,
     ) -> list[DeveloperActivityEvent]:
         start_utc, end_utc = validate_date_range(start_date, end_date)
         events = self.repository.list_events(
@@ -141,13 +146,11 @@ class AnalyticsService:
             source=source,
             start_date=start_utc,
             end_date=end_utc,
-            limit=None,
+            limit=limit,
         )
 
         events.sort(key=lambda e: _ensure_utc(e.timestamp))
         events = deduplicate_events(events)
-        if limit is not None:
-            events = events[:limit]
         return events
 
     def get_summary(
@@ -683,6 +686,205 @@ class AnalyticsService:
                 start_date=_ensure_utc(start_date) if start_date else None,
                 end_date=_ensure_utc(end_date) if end_date else None,
             ),
+            storage_mode=self.repository.storage_mode,
+        )
+
+    @staticmethod
+    def _bucket_key(ts: datetime, granularity: TrendGranularity) -> str:
+        utc_date = _ensure_utc(ts).date()
+        if granularity == TrendGranularity.WEEKLY:
+            return (utc_date - timedelta(days=utc_date.weekday())).isoformat()
+        return utc_date.isoformat()
+
+    def get_historical_trends(
+        self,
+        *,
+        developer_id: str | None = None,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+        granularity: TrendGranularity = TrendGranularity.DAILY,
+        limit: int = 90,
+    ) -> HistoricalTrendsResponse:
+        """Compute daily or weekly historical trends and per-developer comparisons."""
+        events = self._fetch_filtered_events(
+            developer_id=developer_id,
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+        start_utc = _ensure_utc(start_date) if start_date else None
+        end_utc = _ensure_utc(end_date) if end_date else None
+        applied = TrendAppliedFilters(
+            developer_id=developer_id,
+            start_date=start_utc,
+            end_date=end_utc,
+            granularity=granularity,
+        )
+
+        if not events:
+            return HistoricalTrendsResponse(
+                has_data=False,
+                granularity=granularity,
+                total_events=0,
+                total_buckets=0,
+                focus_session_frequency_change=None,
+                daily_trends=[],
+                trends=[],
+                developer_comparisons=[],
+                measured_vs_estimated_note=(
+                    "Event counts, active coding durations, and switch counts are measured from stored events; "
+                    "context-switch tax is a heuristic estimate. Event volume does not measure productivity or burnout."
+                ),
+                applied_filters=applied,
+                storage_mode=self.repository.storage_mode,
+            )
+
+        sessions_resp = self.get_coding_sessions_analytics(
+            developer_id=developer_id,
+            start_date=start_date,
+            end_date=end_date,
+            limit=1000,
+        )
+        cs_resp = self.get_context_switching_analytics(
+            developer_id=developer_id,
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+        bucket_stats: dict[str, dict[str, Any]] = defaultdict(
+            lambda: {
+                "total_events": 0,
+                "coding_events": 0,
+                "communication_events": 0,
+                "interruption_events": 0,
+                "focus_sessions": 0,
+                "active_coding_duration_seconds": 0,
+                "context_switches": 0,
+                "timestamps": [],
+            }
+        )
+        dev_stats: dict[str, dict[str, Any]] = defaultdict(
+            lambda: {
+                "total_events": 0,
+                "coding_events": 0,
+                "communication_events": 0,
+                "interruption_events": 0,
+                "focus_sessions": 0,
+                "active_coding_duration_seconds": 0,
+                "context_switches": 0,
+            }
+        )
+
+        for event in events:
+            key = self._bucket_key(event.timestamp, granularity)
+            b = bucket_stats[key]
+            d = dev_stats[event.developer_id]
+
+            b["total_events"] += 1
+            b["timestamps"].append(_ensure_utc(event.timestamp))
+            d["total_events"] += 1
+
+            canonical = classify_event_type(event.event_type)
+            if _is_focus_event(event):
+                b["coding_events"] += 1
+                d["coding_events"] += 1
+            if canonical == CanonicalEventType.COMMUNICATION:
+                b["communication_events"] += 1
+                d["communication_events"] += 1
+            if _is_interruption_event(event):
+                b["interruption_events"] += 1
+                d["interruption_events"] += 1
+
+        for sess in sessions_resp.sessions:
+            key = self._bucket_key(sess.session_start, granularity)
+            bucket_stats[key]["focus_sessions"] += 1
+            bucket_stats[key]["active_coding_duration_seconds"] += sess.duration_seconds
+            dev_stats[sess.developer_id]["focus_sessions"] += 1
+            dev_stats[sess.developer_id]["active_coding_duration_seconds"] += sess.duration_seconds
+
+        for cs_day in cs_resp.daily_context_switches:
+            day_dt = datetime.fromisoformat(f"{cs_day.date}T00:00:00+00:00")
+            key = self._bucket_key(day_dt, granularity)
+            bucket_stats[key]["context_switches"] += cs_day.category_switches
+
+        for dev_id, sw_count in cs_resp.switches_by_developer.items():
+            dev_stats[dev_id]["context_switches"] = sw_count
+
+        tax_per_switch = settings.context_switch_tax_seconds
+        trend_points: list[TrendBucketPoint] = []
+        for key in sorted(bucket_stats)[:limit]:
+            raw_b = bucket_stats[key]
+            ts_list = raw_b["timestamps"]
+            obs_hours = (
+                max(0.0, (max(ts_list) - min(ts_list)).total_seconds() / 3600.0)
+                if len(ts_list) >= 2
+                else 0.0
+            )
+            coding_sec = raw_b["active_coding_duration_seconds"]
+            coding_min = round(coding_sec / 60.0, 2)
+            sess_count = raw_b["focus_sessions"]
+            switches = raw_b["context_switches"]
+            tax_sec = switches * tax_per_switch
+
+            trend_points.append(
+                TrendBucketPoint(
+                    date=key,
+                    total_events=raw_b["total_events"],
+                    coding_events=raw_b["coding_events"],
+                    communication_events=raw_b["communication_events"],
+                    interruption_events=raw_b["interruption_events"],
+                    focus_sessions=sess_count,
+                    active_coding_duration_seconds=coding_sec,
+                    active_coding_duration_minutes=coding_min,
+                    average_session_duration_minutes=(
+                        round(coding_min / sess_count, 2) if sess_count > 0 else 0.0
+                    ),
+                    context_switches=switches,
+                    context_switches_per_hour=(
+                        round(switches / obs_hours, 2) if obs_hours > 0.0 else 0.0
+                    ),
+                    estimated_switch_tax_seconds=tax_sec,
+                    estimated_switch_tax_minutes=round(tax_sec / 60.0, 2),
+                )
+            )
+
+        freq_change: float | None = None
+        if len(trend_points) >= 2:
+            freq_change = float(
+                trend_points[-1].focus_sessions - trend_points[0].focus_sessions
+            )
+
+        dev_comparisons = [
+            DeveloperTrendComparison(
+                developer_id=dev_id,
+                total_events=stats["total_events"],
+                coding_events=stats["coding_events"],
+                communication_events=stats["communication_events"],
+                interruption_events=stats["interruption_events"],
+                focus_sessions=stats["focus_sessions"],
+                active_coding_duration_minutes=round(
+                    stats["active_coding_duration_seconds"] / 60.0, 2
+                ),
+                context_switches=stats["context_switches"],
+            )
+            for dev_id, stats in sorted(dev_stats.items())
+        ]
+
+        return HistoricalTrendsResponse(
+            has_data=True,
+            granularity=granularity,
+            total_events=len(events),
+            total_buckets=len(trend_points),
+            focus_session_frequency_change=freq_change,
+            daily_trends=trend_points if granularity == TrendGranularity.DAILY else [],
+            trends=trend_points,
+            developer_comparisons=dev_comparisons,
+            measured_vs_estimated_note=(
+                f"Event counts, active coding durations, and switch counts are measured from stored events; "
+                f"context-switch tax is a heuristic estimate ({tax_per_switch}s/switch). "
+                "Event volume does not measure productivity or burnout."
+            ),
+            applied_filters=applied,
             storage_mode=self.repository.storage_mode,
         )
 
