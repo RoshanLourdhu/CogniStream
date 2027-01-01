@@ -110,6 +110,10 @@ For the sample dataset:
   and activity.
 - A single event has zero tracking duration.
 
+- Jira ticket changes stored in metadata.context_switched
+  represent ticket-level changes and are separate from
+  analytical category-based context switches.
+
 ## 6. Validation
 
 Analytical validation checks:
