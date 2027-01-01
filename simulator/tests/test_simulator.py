@@ -421,6 +421,190 @@ class TestSchemaValidationAndErrorHandling(unittest.TestCase):
         self.assertEqual(summary["by_event_type"], {"issue_status_update": 2, "issue_blocker_flagged": 1})
         self.assertEqual(summary["context_switch_types"], {"planned": 1, "unplanned": 1, "false": 1})
 
+class TestConfigurableSeedReproducibility(unittest.TestCase):
+    def test_sequential_seed_reproducibility_and_distinct_seeds(self):
+        from simulator.activity_simulator import SimulatorConfig, build_dataset, dataset_fingerprint
+
+        run_a = build_dataset(days=5, seed=42)
+        run_b = build_dataset(config=SimulatorConfig(days=5, seed=42, seed_strategy="sequential"))
+        other = build_dataset(days=5, seed=99)
+
+        self.assertEqual(run_a, run_b)
+        self.assertEqual(dataset_fingerprint(run_a), dataset_fingerprint(run_b))
+        self.assertNotEqual(dataset_fingerprint(run_a), dataset_fingerprint(other))
+        self.assertTrue(set(e["event_id"] for e in run_a).isdisjoint(e["event_id"] for e in other))
+
+    def test_derive_stream_seed_and_validation(self):
+        from simulator.activity_simulator import SimulatorConfig, create_rng, derive_stream_seed
+
+        self.assertEqual(
+            derive_stream_seed(42, "2026-12-14T09:00:00Z", "DEV-01"),
+            derive_stream_seed(42, "2026-12-14T09:00:00Z", "DEV-01"),
+        )
+        self.assertNotEqual(
+            derive_stream_seed(42, "1", "23"),
+            derive_stream_seed(42, "12", "3"),
+        )
+        for edge_seed in (0, -7, 10**18):
+            self.assertIsInstance(derive_stream_seed(edge_seed, "day", "DEV-01"), int)
+
+        for bad_seed in (True, False, 3.14, "42"):
+            with self.subTest(bad_seed=bad_seed):
+                with self.assertRaises(ValueError):
+                    create_rng(bad_seed)
+                with self.assertRaises(ValueError):
+                    SimulatorConfig(seed=bad_seed)
+                with self.assertRaises(ValueError):
+                    derive_stream_seed(bad_seed, "DEV-01")
+
+        with self.assertRaises(ValueError):
+            SimulatorConfig(seed_strategy="unknown")
+
+    def test_partitioned_strategy_is_independent_of_developer_order_and_subset(self):
+        from simulator.activity_simulator import SimulatorConfig, build_dataset
+
+        devs = SimulatorConfig().developers
+        base = build_dataset(config=SimulatorConfig(days=2, seed=42, seed_strategy="partitioned"))
+        reversed_run = build_dataset(
+            config=SimulatorConfig(
+                days=2,
+                seed=42,
+                developers=tuple(reversed(devs)),
+                seed_strategy="partitioned",
+            )
+        )
+        subset_run = build_dataset(
+            config=SimulatorConfig(
+                days=2,
+                seed=42,
+                developers=(devs[0], devs[2]),
+                seed_strategy="partitioned",
+            )
+        )
+
+        for dev in devs:
+            dev_id = dev["id"]
+            self.assertEqual(
+                [e for e in base if e["developer_id"] == dev_id],
+                [e for e in reversed_run if e["developer_id"] == dev_id],
+            )
+        for dev_id in (devs[0]["id"], devs[2]["id"]):
+            self.assertEqual(
+                [e for e in base if e["developer_id"] == dev_id],
+                [e for e in subset_run if e["developer_id"] == dev_id],
+            )
+
+    def test_partitioned_strategy_is_independent_of_day_window_and_start_shift(self):
+        from simulator.activity_simulator import SimulatorConfig, build_dataset, parse_start_date
+
+        five_days = build_dataset(
+            config=SimulatorConfig(
+                days=5,
+                seed=42,
+                start_date=parse_start_date("2026-12-14"),
+                seed_strategy="partitioned",
+            )
+        )
+        two_days = build_dataset(
+            config=SimulatorConfig(
+                days=2,
+                seed=42,
+                start_date=parse_start_date("2026-12-14"),
+                seed_strategy="partitioned",
+            )
+        )
+        day_two_only = build_dataset(
+            config=SimulatorConfig(
+                days=1,
+                seed=42,
+                start_date=parse_start_date("2026-12-15"),
+                seed_strategy="partitioned",
+            )
+        )
+
+        self.assertEqual(
+            [e for e in five_days if e["timestamp"][:10] in {"2026-12-14", "2026-12-15"}],
+            two_days,
+        )
+        self.assertEqual(
+            [e for e in five_days if e["timestamp"].startswith("2026-12-15T")],
+            day_two_only,
+        )
+
+    def test_simulate_developer_day_deterministic_with_create_rng(self):
+        from simulator.activity_simulator import SimulatorConfig, create_rng, simulate_developer_day
+
+        cfg = SimulatorConfig(days=1, seed=123)
+        dev = cfg.developers[0]
+        run_a = simulate_developer_day(dev, cfg.start_date, create_rng(123), config=cfg)
+        run_b = simulate_developer_day(dev, cfg.start_date, create_rng(123), config=cfg)
+        run_c = simulate_developer_day(dev, cfg.start_date, create_rng(124), config=cfg)
+
+        self.assertEqual(run_a, run_b)
+        self.assertNotEqual(run_a, run_c)
+
+    def test_cli_seed_strategy_fingerprint_and_error_handling(self):
+        import json
+        import subprocess
+        import tempfile
+        from simulator.activity_simulator import build_dataset, dataset_fingerprint
+
+        repo_root = Path(__file__).resolve().parents[2]
+        script = str(repo_root / "simulator" / "activity_simulator.py")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            seq_out = Path(tmpdir) / "seq.json"
+            seq_res = subprocess.run(
+                [
+                    sys.executable, script,
+                    "--days", "5", "--seed", "42",
+                    "--seed-strategy", "sequential",
+                    "--show-fingerprint", "--output", str(seq_out),
+                ],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(seq_res.returncode, 0, seq_res.stderr)
+            expected_seq_fp = dataset_fingerprint(build_dataset(days=5, seed=42))
+            self.assertIn(f"Fingerprint (sha256): {expected_seq_fp}", seq_res.stdout)
+            self.assertTrue(validate_file(str(seq_out), strict_pr_balance=True, strict_event_types=True))
+
+            part_out = Path(tmpdir) / "part.json"
+            part_res = subprocess.run(
+                [
+                    sys.executable, script,
+                    "--days", "2", "--seed", "17",
+                    "--seed-strategy", "partitioned",
+                    "--show-fingerprint", "--output", str(part_out),
+                ],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(part_res.returncode, 0, part_res.stderr)
+            expected_part_events = build_dataset(days=2, seed=17, seed_strategy="partitioned")
+            expected_part_fp = dataset_fingerprint(expected_part_events)
+            self.assertIn(f"Fingerprint (sha256): {expected_part_fp}", part_res.stdout)
+            self.assertEqual(json.loads(part_out.read_text(encoding="utf-8")), expected_part_events)
+
+            bad_strat = subprocess.run(
+                [sys.executable, script, "--seed-strategy", "bogus"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad_strat.returncode, 0)
+
+            bad_days = subprocess.run(
+                [sys.executable, script, "--days", "0"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad_days.returncode, 0)
+            self.assertNotIn("Traceback", bad_days.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

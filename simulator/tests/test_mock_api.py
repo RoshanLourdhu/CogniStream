@@ -1,4 +1,4 @@
-﻿import sys
+import sys
 import unittest
 from pathlib import Path
 
@@ -107,6 +107,32 @@ class TestMockAPI(unittest.TestCase):
             else {}
         )
         self.assertEqual(before, after)
+
+class TestMockAPISeedReproducibility(unittest.TestCase):
+    def test_events_seed_and_seed_strategy_reproducibility(self):
+        client = TestClient(app)
+        a = client.get("/events?days=2&seed=77&seed_strategy=partitioned")
+        b = client.get("/events?days=2&seed=77&seed_strategy=PARTITIONED")
+        c = client.get("/events?days=2&seed=78&seed_strategy=partitioned")
+        d = client.get("/events/vscode?days=2&seed=77&seed_strategy=partitioned")
+
+        self.assertEqual(a.status_code, 200)
+        self.assertEqual(b.status_code, 200)
+        self.assertEqual(c.status_code, 200)
+        self.assertEqual(d.status_code, 200)
+        self.assertEqual(a.json(), b.json())
+        self.assertNotEqual(a.json()["events"], c.json()["events"])
+        self.assertEqual(d.json()["source"], "vscode_activitywatch")
+        self.assertEqual(
+            d.json()["events"],
+            [e for e in a.json()["events"] if e["source"] == "vscode_activitywatch"],
+        )
+
+    def test_events_invalid_seed_strategy_and_non_int_seed_rejected(self):
+        client = TestClient(app)
+        self.assertEqual(client.get("/events?days=1&seed=42&seed_strategy=invalid").status_code, 400)
+        self.assertEqual(client.get("/events/github?days=1&seed=42&seed_strategy=invalid").status_code, 400)
+        self.assertEqual(client.get("/events?days=1&seed=abc").status_code, 422)
 
 
 if __name__ == "__main__":

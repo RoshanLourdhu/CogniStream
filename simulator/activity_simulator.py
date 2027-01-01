@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import math
 import random
@@ -31,6 +32,9 @@ FILES: List[Tuple[str, str]] = [
 SLACK_CHANNELS: List[str] = ["#engineering", "#backend-alerts", "#standup", "#pr-reviews"]
 
 DEFAULT_REPO = "RoshanLourdhu/CogniStream"
+DEFAULT_SEED = 42
+DEFAULT_SEED_STRATEGY = "sequential"
+VALID_SEED_STRATEGIES: Tuple[str, ...] = ("sequential", "partitioned")
 DEFAULT_OUTPUT_PATH = "simulator/data/sample_events.json"
 DEFAULT_START_DATE = datetime(2026, 12, 14, 9, 0, 0, tzinfo=timezone.utc)
 
@@ -81,6 +85,37 @@ def _validate_weights(name: str, weights: Dict[str, float], expected_keys: Tuple
         raise ValueError(f"{name} values must sum to a positive number.")
 
 
+def _validate_seed(seed: Any) -> int:
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be an integer.")
+    return seed
+
+
+def create_rng(seed: int) -> random.Random:
+    return random.Random(_validate_seed(seed))
+
+
+def derive_stream_seed(base_seed: int, *namespace: Any) -> int:
+    _validate_seed(base_seed)
+    payload = json.dumps(
+        [base_seed, *namespace],
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    digest = hashlib.sha256(payload.encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big")
+
+
+def dataset_fingerprint(events: List[Dict[str, Any]]) -> str:
+    canonical = json.dumps(
+        events,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def parse_start_date(raw: str) -> datetime:
     text = raw.strip()
     if len(text) == 10 and text[4] == "-" and text[7] == "-":
@@ -96,7 +131,7 @@ def parse_start_date(raw: str) -> datetime:
 @dataclass(frozen=True)
 class SimulatorConfig:
     days: int = 5
-    seed: int = 42
+    seed: int = DEFAULT_SEED
     start_date: datetime = DEFAULT_START_DATE
     workday_hours: int = 8
     start_jitter_max_minutes: int = 30
@@ -113,12 +148,12 @@ class SimulatorConfig:
     )
     commit_after_deep_work_prob: float = 0.75
     commit_min_coding_sec: int = 2400
+    seed_strategy: str = DEFAULT_SEED_STRATEGY
 
     def __post_init__(self) -> None:
         if isinstance(self.days, bool) or not isinstance(self.days, int) or self.days < 1:
             raise ValueError("days must be an integer >= 1.")
-        if isinstance(self.seed, bool) or not isinstance(self.seed, int):
-            raise ValueError("seed must be an integer.")
+        _validate_seed(self.seed)
         if self.start_date.tzinfo is None or self.start_date.utcoffset() is None:
             raise ValueError("start_date must be timezone-aware.")
         if isinstance(self.workday_hours, bool) or not isinstance(self.workday_hours, int) or self.workday_hours < 1:
@@ -160,6 +195,11 @@ class SimulatorConfig:
             or self.commit_min_coding_sec < 0
         ):
             raise ValueError("commit_min_coding_sec must be an integer >= 0.")
+        if self.seed_strategy not in VALID_SEED_STRATEGIES:
+            raise ValueError(
+                f"seed_strategy must be one of {list(VALID_SEED_STRATEGIES)} "
+                f"(got {self.seed_strategy!r})."
+            )
 
 
 def iso_utc(dt: datetime) -> str:
@@ -461,6 +501,7 @@ def _resolve_config(
     days: Optional[int],
     seed: Optional[int],
     config: Optional[SimulatorConfig],
+    seed_strategy: Optional[str] = None,
 ) -> SimulatorConfig:
     base_cfg = config if config is not None else SimulatorConfig()
     overrides: Dict[str, Any] = {}
@@ -468,6 +509,8 @@ def _resolve_config(
         overrides["days"] = days
     if seed is not None:
         overrides["seed"] = seed
+    if seed_strategy is not None:
+        overrides["seed_strategy"] = seed_strategy
     return replace(base_cfg, **overrides) if overrides else base_cfg
 
 
@@ -475,16 +518,34 @@ def build_dataset(
     days: Optional[int] = None,
     seed: Optional[int] = None,
     config: Optional[SimulatorConfig] = None,
+    seed_strategy: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    effective_cfg = _resolve_config(days=days, seed=seed, config=config)
-    rng = random.Random(effective_cfg.seed)
+    effective_cfg = _resolve_config(
+        days=days,
+        seed=seed,
+        config=config,
+        seed_strategy=seed_strategy,
+    )
     start_date = effective_cfg.start_date.astimezone(timezone.utc)
     all_events: List[Dict[str, Any]] = []
+    shared_rng = (
+        create_rng(effective_cfg.seed)
+        if effective_cfg.seed_strategy == "sequential"
+        else None
+    )
 
     for day_offset in range(effective_cfg.days):
         day_start = start_date + timedelta(days=day_offset)
+        day_key = iso_utc(day_start)
         for dev in effective_cfg.developers:
-            all_events.extend(simulate_developer_day(dev, day_start, rng, config=effective_cfg))
+            stream_rng = (
+                shared_rng
+                if shared_rng is not None
+                else create_rng(derive_stream_seed(effective_cfg.seed, day_key, dev["id"]))
+            )
+            all_events.extend(
+                simulate_developer_day(dev, day_start, stream_rng, config=effective_cfg)
+            )
 
     all_events.sort(key=lambda e: e["timestamp"])
     return all_events
@@ -495,8 +556,14 @@ def generate_dataset(
     seed: Optional[int] = None,
     output_path: str = DEFAULT_OUTPUT_PATH,
     config: Optional[SimulatorConfig] = None,
+    seed_strategy: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    effective_cfg = _resolve_config(days=days, seed=seed, config=config)
+    effective_cfg = _resolve_config(
+        days=days,
+        seed=seed,
+        config=config,
+        seed_strategy=seed_strategy,
+    )
     all_events = build_dataset(config=effective_cfg)
 
     out_file = Path(output_path)
@@ -511,7 +578,22 @@ def generate_dataset(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="CogniStream Developer Activity Simulator")
     parser.add_argument("--days", type=int, default=5, help="Number of workdays to simulate")
-    parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility")
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=DEFAULT_SEED,
+        help=f"Random seed for reproducibility (default: {DEFAULT_SEED})",
+    )
+    parser.add_argument(
+        "--seed-strategy",
+        type=str,
+        choices=VALID_SEED_STRATEGIES,
+        default=DEFAULT_SEED_STRATEGY,
+        help=(
+            "RNG seeding mode: 'sequential' (default single stream) or "
+            "'partitioned' (independent stream per UTC day and developer)"
+        ),
+    )
     parser.add_argument("--output", type=str, default=DEFAULT_OUTPUT_PATH, help="Output JSON path")
     parser.add_argument(
         "--start-date",
@@ -525,12 +607,24 @@ if __name__ == "__main__":
         default=DEFAULT_REPO,
         help=f"GitHub repo slug stored in event metadata (default: {DEFAULT_REPO})",
     )
+    parser.add_argument(
+        "--show-fingerprint",
+        action="store_true",
+        help="Print deterministic SHA-256 fingerprint of the generated dataset",
+    )
     args = parser.parse_args()
 
-    cli_config = SimulatorConfig(
-        days=args.days,
-        seed=args.seed,
-        start_date=parse_start_date(args.start_date) if args.start_date else DEFAULT_START_DATE,
-        repo=args.repo,
-    )
-    generate_dataset(output_path=args.output, config=cli_config)
+    try:
+        cli_config = SimulatorConfig(
+            days=args.days,
+            seed=args.seed,
+            start_date=parse_start_date(args.start_date) if args.start_date else DEFAULT_START_DATE,
+            repo=args.repo,
+            seed_strategy=args.seed_strategy,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    generated = generate_dataset(output_path=args.output, config=cli_config)
+    if args.show_fingerprint:
+        print(f"Fingerprint (sha256): {dataset_fingerprint(generated)}")
